@@ -167,6 +167,19 @@ export class Service {
     this.db.prepare('UPDATE server_state SET pool_revision=pool_revision+1 WHERE id=1').run();
     this.event(null, 'pool.changed', this.state().pool_revision);
   }
+  recomputePublishedPool() {
+    const projections = computeGroupCardsPure(this.roster(), groupScoringDeps);
+    return this.db.transaction(() => {
+      this.rebuildPool(projections);
+      const summary = [...projections.values()].map((c) => ({
+        uid: Number(c.groupUid),
+        name: String(c.name ?? ''),
+        tier: Number(c.tier ?? 0),
+        score: Number(c.score ?? 0),
+      }));
+      return { poolRevision: this.state().pool_revision, count: summary.length, cards: summary };
+    }).immediate();
+  }
   pool() { return this.db.transaction(() => ({
     timeline: this.state().timeline, revision: this.state().pool_revision,
     cards: (this.db.prepare('SELECT card FROM group_cards ORDER BY uid').all() as any[]).map(x => JSON.parse(x.card)),

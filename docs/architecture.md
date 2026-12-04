@@ -59,7 +59,7 @@ The default build emits a standalone static bundle in `dist/` (`base: './'`) and
 2. **Pure TypeScript domain core (`src/core/`)**
    - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`) and `群友限定包` (`group:1`).
    - **Fuzzy binder search (`binder-search.ts`)**: Unicode NFKD / full-width / S2T–T2S normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, and exact rarity tokens.
-   - **Psychometric scoring (`group-psychometrics.ts`)**: Deterministic 20-question scoring, Q19 L-scale compression, six-attribute generation, group talents, and rarity curve.
+   - **Psychometric scoring (`group-psychometrics.ts`)**: Deterministic 20-question scoring, Q19 L-scale compression, six-attribute generation, group talents, and an R/SR-centered rarity curve blending all-around mean (`58%`) with top-2 standout strengths (`42%`); see [ADR 0007](decisions/0007-group-psychometric-rarity-calibration.md).
    - **Admin boundary (`admin-auth.ts`)**: Passphrase verification (`verifyGroupAdminPass`) and `sessionStorage` session isolation (`isGroupAdmin`).
 3. **Code-split static data (`src/data/`) & externalized assets (`src/assets/fonts/`)**
    - `historical-data.js` and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data.
@@ -74,7 +74,7 @@ The default build emits a standalone static bundle in `dist/` (`base: './'`) and
 6. **Optional backend (`server/`)**
    - `app.ts` owns Better Auth password sessions, HTTP authorization, input limits, and session-scoped SSE. `identity.ts` owns invitation redemption, CAPTCHA binding, account names, and scoped administrator credentials. `service.ts` owns revisioned saves, private drafts, automatic publication, and redacted withdrawn identities.
    - `db.ts` and checked-in SQL migrations own a single local SQLite connection using WAL/FULL. `events.ts` shares one committed-event dispatcher across connections; notifications carry invalidations, never save bodies or answers.
-   - `main.ts` composes API and static serving. `manage.ts` owns migrations, initial invitations/roles, online backups, and restore timeline fencing. `api-schema.ts` supplies request validation and the generated [OpenAPI reference](api/README.md). Runtime contracts live in [account behavior](specs/0002-accounts-and-cloud-sync.md), [the technical protocol](specs/0003-self-hosted-sync-architecture.md), and [invitation accounts](specs/0004-invitation-accounts-and-openapi.md); operating procedures live in [deployment](deployment.md).
+   - `main.ts` composes API and static serving. `manage.ts` owns migrations, initial invitations/roles, online backups, restore timeline fencing, and published group-pool recomputation (`recompute-pool`). `api-schema.ts` supplies request validation and the generated [OpenAPI reference](api/README.md). Runtime contracts live in [account behavior](specs/0002-accounts-and-cloud-sync.md), [the technical protocol](specs/0003-self-hosted-sync-architecture.md), and [invitation accounts](specs/0004-invitation-accounts-and-openapi.md); operating procedures live in [deployment](deployment.md).
 
 ## Conventions
 

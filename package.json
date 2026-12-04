@@ -18,6 +18,7 @@
     "start": "node dist-server/main.mjs",
     "db:migrate": "tsx server/manage.ts migrate",
     "db:backup": "tsx server/manage.ts backup",
+    "db:recompute-pool": "tsx server/manage.ts recompute-pool",
     "test:cloud": "tsx scripts/verify-cloud-e2e.ts",
     "test:server": "node scripts/verify-server.mjs",
     "api:generate": "tsx scripts/generate-api.ts",

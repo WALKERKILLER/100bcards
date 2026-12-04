@@ -101,6 +101,14 @@ node dist-server/main.mjs
 
 `restore-fence` changes the server timeline. Connected/stale browsers must reconcile and explicitly recover divergent history; they cannot replay abandoned-future mutations against a restored database. Ordinary restarts do not rotate this timeline.
 
+After deploying a psychometric scoring calibration change, recompute existing materialized `group_cards` projections in place (bumping `pool_revision` so connected clients refresh automatically):
+
+```sh
+node dist-server/manage.mjs recompute-pool
+```
+
+For development, the equivalent command is `pnpm db:recompute-pool`.
+
 Back up before upgrades. Migrations are checksummed and forward-only; rollback pairs the matching application release with a rehearsed database restore rather than editing applied migration files. Account deletion removes live private records and redacts the public card; offline downloads and retained backups expire separately. Operator backup retention must match the published policy.
 
 ## Release checks

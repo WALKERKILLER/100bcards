@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openDatabase, migrate } from './db';
 import { Identity } from './identity';
+import { Service } from './service';
 
 const filename = resolve(process.env.DATABASE_PATH ?? 'var/game.sqlite');
 mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
@@ -26,6 +27,13 @@ try {
       if(result.changes)db.prepare('INSERT INTO admin_actions(actor_id,action,target_id,created_at) VALUES (?,?,?,?)')
         .run('operator','grant-admin',user.id,Date.now());
     }).immediate();
-  } else throw new Error('Usage: manage.mjs migrate | backup <file> | restore-fence | invite [count] | admin <account>');
+  } else if (command === 'recompute-pool') {
+    const result = new Service(db).recomputePublishedPool();
+    const labels = ['N', 'R', 'SR', 'SSR', 'UR'];
+    console.log(`Recomputed ${result.count} published group cards (poolRevision=${result.poolRevision}):`);
+    for (const card of result.cards) {
+      console.log(`  uid=${card.uid} ${card.name} -> ${labels[card.tier] ?? card.tier} (${card.score})`);
+    }
+  } else throw new Error('Usage: manage.mjs migrate | backup <file> | restore-fence | invite [count] | admin <account> | recompute-pool');
   console.log('Database operation completed');
 } finally { db.close(); }

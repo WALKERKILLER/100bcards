@@ -57,6 +57,33 @@ const TIER_SCORE_BANDS: ReadonlyArray<readonly [number, number]> = [
   [162, 186],
 ];
 
+/**
+ * Calibrated rarity-index weights combining all-around baseline (58%) with
+ * top-2 standout strengths (42%) so specialist profiles are not crushed into N.
+ */
+export const RARITY_INDEX_WEIGHTS = { mean: 0.58, top2: 0.42 } as const;
+
+/**
+ * Small-pool (N < 10) absolute rarityIndex thresholds [R, SR, SSR, UR].
+ * Calibrated against realistic 20-question distributions so ~64% land in R/SR,
+ * ~22% in N, and ~14% in SSR/UR — matching the N >= 10 cohort quantiles smoothly.
+ */
+export const SMALL_POOL_RI_THRESHOLDS = [0.45, 0.66, 0.95, 1.22] as const;
+
+/**
+ * Cohort (N >= 10) relative top-percentile cutoffs [UR, SSR, SR, R].
+ * Yields 5% UR / 11% SSR / 32% SR / 34% R / 18% N (66% in R/SR).
+ */
+export const COHORT_PERCENTILE_CUTOFFS = [0.05, 0.16, 0.48, 0.82] as const;
+
+const TIER_RI_BANDS: ReadonlyArray<readonly [number, number]> = [
+  [0.10, SMALL_POOL_RI_THRESHOLDS[0]],
+  [SMALL_POOL_RI_THRESHOLDS[0], SMALL_POOL_RI_THRESHOLDS[1]],
+  [SMALL_POOL_RI_THRESHOLDS[1], SMALL_POOL_RI_THRESHOLDS[2]],
+  [SMALL_POOL_RI_THRESHOLDS[2], SMALL_POOL_RI_THRESHOLDS[3]],
+  [SMALL_POOL_RI_THRESHOLDS[3], 1.65],
+];
+
 const EXTRA_TALENT_BY_DIM: ReadonlyArray<readonly [string, string]> = [
   ['耐力', '爆发力'],
   ['抽象思维', '创意联想'],
@@ -129,28 +156,48 @@ export function computeGroupCardsPure(
     }
     const q20Flavor = item.rec.deterministic?.flavor[item.q20] ??
       0.015 + ((strHash32(item.rec.name + ':' + item.q20) % 16) / 1000);
-    const rarityIndex = -(ps.reduce((sum, p) => sum + Math.log10(p), 0) / 6) + q20Flavor;
+    const negLogP = ps.map((p) => -Math.log10(p));
+    const meanLog = negLogP.reduce((sum, v) => sum + v, 0) / 6;
+    const sortedLog = [...negLogP].sort((a, b) => b - a);
+    const top2Log = (sortedLog[0] + sortedLog[1]) / 2;
+    const rarityIndex =
+      RARITY_INDEX_WEIGHTS.mean * meanLog + RARITY_INDEX_WEIGHTS.top2 * top2Log + q20Flavor;
     return { ...item, attrs, rarityIndex };
   });
 
   const sortedIdx = scored.map((_, i) => i).sort((a, b) => scored[b].rarityIndex - scored[a].rarityIndex);
   const tiers = new Array<number>(N).fill(0);
+  const rankProgress = new Array<number>(N).fill(0.5);
   if (N >= 10) {
+    const [pUR, pSSR, pSR, pR] = COHORT_PERCENTILE_CUTOFFS;
+    const cohortBands: ReadonlyArray<readonly [number, number]> = [
+      [pR, 1.0],
+      [pSR, pR],
+      [pSSR, pSR],
+      [pUR, pSSR],
+      [0.0, pUR],
+    ];
     sortedIdx.forEach((origIdx, pos) => {
       const pct = (pos + 0.5) / N;
-      tiers[origIdx] = pct <= 0.05 ? 4 : pct <= 0.15 ? 3 : pct <= 0.35 ? 2 : pct <= 0.7 ? 1 : 0;
+      const tier = pct <= pUR ? 4 : pct <= pSSR ? 3 : pct <= pSR ? 2 : pct <= pR ? 1 : 0;
+      tiers[origIdx] = tier;
+      const [loPct, hiPct] = cohortBands[tier];
+      rankProgress[origIdx] = clamp((hiPct - pct) / Math.max(1e-6, hiPct - loPct), 0, 1);
     });
   } else {
+    const [rR, rSR, rSSR, rUR] = SMALL_POOL_RI_THRESHOLDS;
     scored.forEach((s, i) => {
       const ri = s.rarityIndex;
-      tiers[i] = ri >= 1.45 ? 4 : ri >= 1.08 ? 3 : ri >= 0.78 ? 2 : ri >= 0.52 ? 1 : 0;
+      tiers[i] = ri >= rUR ? 4 : ri >= rSSR ? 3 : ri >= rSR ? 2 : ri >= rR ? 1 : 0;
     });
   }
 
   scored.forEach((item, i) => {
     const tier = tiers[i];
     const [sLo, sHi] = TIER_SCORE_BANDS[tier];
-    const normRI = clamp((item.rarityIndex - 0.25) / 1.65, 0, 1);
+    const [riLo, riHi] = TIER_RI_BANDS[tier];
+    const riProgress = clamp((item.rarityIndex - riLo) / Math.max(1e-6, riHi - riLo), 0, 1);
+    const normRI = N >= 10 ? 0.5 * riProgress + 0.5 * rankProgress[i] : riProgress;
     const score = clamp(Math.round(sLo + (sHi - sLo) * normRI), sLo, sHi);
     const id = GROUP_ID_BASE + item.rec.uid;
     const maxAttrTier = Math.max(1, ...item.attrs.map((a) => a.tier));
