@@ -1,0 +1,48 @@
+{
+  "base_url": {
+    "description": "100bcards 线上地址",
+    "type": "string",
+    "hint": "填写部署好的网页与后端同域地址，例如 https://cards.example.com（末尾无需斜杠）",
+    "default": "http://127.0.0.1:8787"
+  },
+  "admin_token": {
+    "description": "管理员 API 凭证",
+    "type": "string",
+    "hint": "在网页版「云存档 → 管理员 · 邀请码与 API」创建的 Bearer 凭证（100b_admin_ 开头）",
+    "default": ""
+  },
+  "invite_permission": {
+    "description": "/邀请码 指令权限",
+    "type": "string",
+    "hint": "控制群内谁可以使用 /邀请码 生成注册邀请码",
+    "options": [
+      "admin",
+      "all"
+    ],
+    "default": "admin"
+  },
+  "invite_expires_days": {
+    "description": "邀请码有效天数",
+    "type": "int",
+    "hint": "/邀请码 生成的邀请码有效期（1–30 天）",
+    "default": 7
+  },
+  "daily_draw_limit": {
+    "description": "每日群内免费抽卡次数",
+    "type": "int",
+    "hint": "每位已绑定群友每天在群内可免费抽群友卡的次数（1–30 次，不消耗网页卡包库存）",
+    "default": 3
+  },
+  "bind_timeout_seconds": {
+    "description": "/绑定 会话超时（秒）",
+    "type": "int",
+    "hint": "等待用户输入账号名或绑定凭证的最长等待秒数",
+    "default": 120
+  },
+  "request_timeout_seconds": {
+    "description": "后端接口超时（秒）",
+    "type": "int",
+    "hint": "调用 100bcards 后端接口的请求超时时间",
+    "default": 15
+  }
+}
