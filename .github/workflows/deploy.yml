@@ -1,0 +1,143 @@
+name: Deploy Production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Build Cloud Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run governance, OpenAPI, unit & plugin tests
+        run: |
+          node scripts/run-gates.mjs
+          pnpm api:check
+          pnpm test
+          python3 -m py_compile astrbot_plugin_100bcards/*.py
+          python3 -m unittest discover -s astrbot_plugin_100bcards/tests -v
+
+      - name: Build cloud frontend and backend
+        env:
+          VITE_CLOUD_ENABLED: 'true'
+        run: pnpm build
+
+      - name: Verify built server and migrations
+        run: pnpm test:server
+
+      - name: Stage production release tarball
+        run: |
+          rm -rf release release.tar.gz
+          mkdir -p release
+          cp -r dist dist-server package.json pnpm-lock.yaml pnpm-workspace.yaml release/
+          (cd release && pnpm install --prod --frozen-lockfile)
+          (cd release && node -e "import('better-sqlite3').then(({default:D})=>{const d=new D(':memory:');console.log('SQLite:', d.prepare('select sqlite_version() as v').get().v);d.close();})")
+          tar -czf release.tar.gz -C release .
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-release
+          path: release.tar.gz
+          retention-days: 1
+
+  deploy:
+    name: Deploy to Server
+    needs: build-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cloud-release
+
+      - name: Configure SSH deploy key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload release bundle
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          RELEASE_ID: ${{ github.sha }}
+        run: |
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -P "$DEPLOY_PORT" \
+            release.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/100bcards/releases/${RELEASE_ID}.tar.gz"
+
+      - name: Migrate database, swap release and restart service
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          RELEASE_ID: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -p "$DEPLOY_PORT" \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$RELEASE_ID" <<'REMOTE'
+          set -euo pipefail
+          RELEASE_ID="$1"
+          REL_DIR="/opt/100bcards/releases/${RELEASE_ID}"
+          TARBALL="/opt/100bcards/releases/${RELEASE_ID}.tar.gz"
+          NODE="/opt/100bcards/node/bin/node"
+
+          rm -rf "$REL_DIR"
+          mkdir -p "$REL_DIR"
+          tar -xzf "$TARBALL" -C "$REL_DIR"
+          rm -f "$TARBALL"
+
+          set -a
+          source /etc/100bcards/env
+          set +a
+
+          if [ -f "$DATABASE_PATH" ] && [ -L /opt/100bcards/current ]; then
+            mkdir -p /opt/100bcards/var/backups
+            "$NODE" /opt/100bcards/current/dist-server/manage.mjs backup "/opt/100bcards/var/backups/pre-${RELEASE_ID}.sqlite"
+          fi
+
+          (cd "$REL_DIR" && "$NODE" dist-server/manage.mjs migrate)
+          ln -sfn "$REL_DIR" /opt/100bcards/current
+          sudo /usr/bin/systemctl restart 100bcards.service
+
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8787/api/bootstrap >/dev/null && curl -fsS -o /dev/null http://127.0.0.1:8787/; then
+              echo "Health check passed"
+              break
+            fi
+            if [ "$i" -eq 15 ]; then
+              echo "Health check failed" >&2
+              sudo /usr/bin/systemctl status 100bcards.service --no-pager || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          # Retain newest 5 releases
+          ls -1dt /opt/100bcards/releases/* 2>/dev/null | tail -n +6 | xargs -r rm -rf
+          ls -1t /opt/100bcards/var/backups/pre-*.sqlite 2>/dev/null | tail -n +6 | xargs -r rm -f
+          REMOTE

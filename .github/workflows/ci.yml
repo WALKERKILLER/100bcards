@@ -1,7 +1,7 @@
 name: CI
 
 # Runs repo-seed governance gates, Vitest unit tests, TypeScript + Vite build,
-# bundle contract verification, and headless Chrome E2E parity checks on every push and PR.
+# bundle/server contract verification, and offline/cloud browser checks on every push and PR.
 
 on:
   push:
@@ -38,12 +38,20 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check OpenAPI and generated operation types
+        run: pnpm api:check
       - name: Run Vitest unit tests
         run: pnpm test
+      - name: Run AstrBot plugin Python unit tests
+        run: python3 -m py_compile astrbot_plugin_100bcards/*.py && python3 -m unittest discover -s astrbot_plugin_100bcards/tests -v
       - name: Type-check & Vite build
         run: pnpm build
       - name: Verify source & bundle contracts
         run: node scripts/verify-app.mjs
+      - name: Verify built server entry and migrations
+        run: pnpm test:server
+      - name: Verify accounts and two-device cloud sync
+        run: pnpm test:cloud
       - name: Upload dist bundle for E2E
         uses: actions/upload-artifact@v4
         with:
