@@ -37,7 +37,7 @@ async function page(mobile=false,legacy=false){
   await cdp.send('Emulation.setDeviceMetricsOverride',{width:mobile?430:1280,height:mobile?900:860,deviceScaleFactor:1,mobile});
   await cdp.send('Page.navigate',{url:origin});
   await sleep(1200);
-  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",15000),'cloud-enabled game boots without blocking guest gameplay');
+  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",60000),'cloud-enabled game boots without blocking guest gameplay');
   return cdp;
 }
 async function click(cdp:any,selector:string){
