@@ -37,6 +37,18 @@ RADAR_ATTRIBUTE_ORDER: list[int] = [0, 1, 2, 3, 5, 4]
 # Pure magenta chroma-key outside #crop-root (never appears in warm-paper card chrome)
 CHROMA_HEX = "#ff00ff"
 CHROMA_RGB = (255, 0, 255)
+MIN_RENDERED_IMAGE_BYTES = 128
+IMAGE_MAGIC_PREFIXES = (
+    b"\x89PNG\r\n\x1a\n",  # PNG
+    b"\xff\xd8\xff",       # JPEG
+    b"GIF87a",             # GIF87a
+    b"GIF89a",             # GIF89a
+    b"RIFF",               # WEBP (RIFF....WEBP)
+)
+
+
+class RenderedImageError(ValueError):
+    """Raised when the T2I renderer produces a missing, corrupt, or non-image file."""
 
 _PX_ENGINE_CACHE: str | None = None
 
@@ -1218,32 +1230,56 @@ def render_draw_html(result: dict[str, Any], sender_name: str) -> str:
 </html>"""
 
 
+def _validate_image_file_header(path: Path) -> None:
+    """Reject missing, tiny, or plain-text error files (e.g. 'no available server') before send."""
+    if not path.exists() or not path.is_file():
+        raise RenderedImageError(f"rendered image missing: {path}")
+    size = path.stat().st_size
+    if size < MIN_RENDERED_IMAGE_BYTES:
+        snippet = ""
+        try:
+            snippet = path.read_bytes()[:80].decode("utf-8", errors="replace").strip()
+        except Exception:
+            snippet = ""
+        path.unlink(missing_ok=True)
+        detail = f": {snippet!r}" if snippet else ""
+        raise RenderedImageError(f"rendered output too small ({size} bytes{detail})")
+    head = path.read_bytes()[:16]
+    if not any(head.startswith(prefix) for prefix in IMAGE_MAGIC_PREFIXES):
+        snippet = head.decode("utf-8", errors="replace").strip()
+        path.unlink(missing_ok=True)
+        raise RenderedImageError(f"rendered output is not an image ({snippet!r})")
+
+
 def crop_rendered_image(image_path: str) -> str:
-    """Trim pure chroma-key (#ff00ff) margins around #crop-root to zero whitespace."""
+    """Validate rendered image and trim pure chroma-key (#ff00ff) margins around #crop-root.
+
+    Raises RenderedImageError (and deletes the corrupt temp file) if the T2I renderer
+    returned non-image data such as 'no available server'.
+    """
+    path = Path(image_path)
+    _validate_image_file_header(path)
+
     try:
         from PIL import Image
     except ImportError:
         return image_path
 
-    path = Path(image_path)
-    if not path.exists():
-        return image_path
-
     try:
         with Image.open(path) as img:
+            img.load()
             rgb = img.convert("RGB")
             w, h = rgb.size
-            if w < 16 or h < 16:
-                return image_path
+            if w < 32 or h < 32:
+                raise RenderedImageError(f"rendered image dimensions too small ({w}x{h})")
             px = rgb.load()
             if px is None:
-                return image_path
+                raise RenderedImageError("failed to access rendered image pixels")
 
             def is_chroma(r: int, g: int, b: int) -> bool:
                 return r >= 242 and g <= 14 and b >= 242
 
-            # Fast scan from each edge using middle/quarter probe lines + full verification
-            # Find leftmost non-chroma column
+            # Fast scan from each edge using 64-line sampling probes
             left = 0
             while left < w:
                 if any(not is_chroma(*px[left, y]) for y in range(0, h, max(1, h // 64))):
@@ -1275,9 +1311,19 @@ def crop_rendered_image(image_path: str) -> str:
             if bottom < h - 1 and bottom - top > 4:
                 bottom -= 1
 
-            if right - left >= 32 and bottom - top >= 32 and (left > 0 or top > 0 or right < w - 1 or bottom < h - 1):
-                cropped = rgb.crop((left, top, right + 1, bottom + 1))
-                cropped.save(path, format="PNG", optimize=True)
-    except Exception:
-        return image_path
-    return image_path
+            needs_crop = right - left >= 32 and bottom - top >= 32 and (
+                left > 0 or top > 0 or right < w - 1 or bottom < h - 1
+            )
+            out_img = rgb.crop((left, top, right + 1, bottom + 1)) if needs_crop else rgb
+            out_path = path if path.suffix.lower() == ".png" else path.with_suffix(".png")
+            if needs_crop or out_path != path:
+                out_img.save(out_path, format="PNG", optimize=True)
+                if out_path != path:
+                    path.unlink(missing_ok=True)
+            return str(out_path)
+    except RenderedImageError:
+        path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        path.unlink(missing_ok=True)
+        raise RenderedImageError(f"failed to decode rendered image: {exc}") from exc

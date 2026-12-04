@@ -21,6 +21,7 @@ except ImportError:
     HAS_PIL = False
 
 from astrbot_plugin_100bcards.card_renderer import (  # noqa: E402
+    RenderedImageError,
     build_draw_template_context,
     build_portrait_svg,
     build_radar_svg,
@@ -240,6 +241,227 @@ class TestAstrBotPlugin(unittest.TestCase):
                 self.assertEqual(out.getpixel((out.width - 1, out.height - 1)), (245, 244, 240))
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    def test_crop_rendered_image_rejects_no_available_server_payload(self) -> None:
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+            tf.write(b"no available server\n")
+            tmp_path = pathlib.Path(tf.name)
+        try:
+            with self.assertRaises(RenderedImageError) as ctx:
+                crop_rendered_image(str(tmp_path))
+            self.assertIn("no available server", str(ctx.exception))
+            self.assertFalse(tmp_path.exists())
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    @unittest.skipUnless(HAS_PIL, "Pillow not installed in local python")
+    def test_crop_rendered_image_normalizes_jpg_extension_to_png(self) -> None:
+        import tempfile
+        from PIL import Image
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+            jpg_path = pathlib.Path(tf.name)
+        png_path = jpg_path.with_suffix(".png")
+        try:
+            img = Image.new("RGB", (200, 200), (245, 244, 240))
+            img.save(jpg_path, format="PNG")
+            out_path = pathlib.Path(crop_rendered_image(str(jpg_path)))
+            self.assertEqual(out_path, png_path)
+            self.assertTrue(png_path.exists())
+            self.assertFalse(jpg_path.exists())
+        finally:
+            jpg_path.unlink(missing_ok=True)
+            png_path.unlink(missing_ok=True)
+
+    @unittest.skipUnless(HAS_PIL and HAS_AIOHTTP, "Pillow and aiohttp required for draw_command flow tests")
+    def test_draw_command_retries_corrupt_t2i_falls_back_on_send_error_and_blocks_concurrent(self) -> None:
+        import importlib
+        import tempfile
+        import types
+        from PIL import Image
+
+        # Stub minimal AstrBot runtime modules so main.py can be unit-tested offline
+        saved_modules = {k: sys.modules.get(k) for k in list(sys.modules) if k == "astrbot" or k.startswith("astrbot.")}
+        try:
+            astrbot_mod = types.ModuleType("astrbot")
+            api_mod = types.ModuleType("astrbot.api")
+            event_mod = types.ModuleType("astrbot.api.event")
+            comp_mod = types.ModuleType("astrbot.api.message_components")
+            star_mod = types.ModuleType("astrbot.api.star")
+            util_mod = types.ModuleType("astrbot.api.util")
+
+            class DummyLogger:
+                def warning(self, *a, **k): pass
+                def exception(self, *a, **k): pass
+                def info(self, *a, **k): pass
+
+            class DummyFilter:
+                @staticmethod
+                def command(*a, **k):
+                    return lambda fn: fn
+
+            class DummyComp:
+                class At:
+                    def __init__(self, qq): self.qq = qq
+                class Plain:
+                    def __init__(self, text): self.text = text
+                class Image:
+                    def __init__(self, src): self.src = src
+                    @classmethod
+                    def fromFileSystem(cls, p): return cls(p)
+                    @classmethod
+                    def fromURL(cls, u): return cls(u)
+
+            class DummyStar:
+                def __init__(self, context): self.context = context
+
+            api_mod.AstrBotConfig = dict
+            api_mod.logger = DummyLogger()
+            event_mod.AstrMessageEvent = object
+            event_mod.filter = DummyFilter
+            comp_mod.At = DummyComp.At
+            comp_mod.Plain = DummyComp.Plain
+            comp_mod.Image = DummyComp.Image
+            star_mod.Context = object
+            star_mod.Star = DummyStar
+            star_mod.register = lambda *a, **k: (lambda cls: cls)
+            util_mod.SessionController = object
+            util_mod.SessionFilter = object
+            util_mod.session_waiter = lambda **k: (lambda fn: fn)
+
+            sys.modules["astrbot"] = astrbot_mod
+            sys.modules["astrbot.api"] = api_mod
+            sys.modules["astrbot.api.event"] = event_mod
+            sys.modules["astrbot.api.message_components"] = comp_mod
+            sys.modules["astrbot.api.star"] = star_mod
+            sys.modules["astrbot.api.util"] = util_mod
+            sys.modules.pop("astrbot_plugin_100bcards.main", None)
+
+            main_mod = importlib.import_module("astrbot_plugin_100bcards.main")
+            main_mod.RENDER_RETRY_DELAYS = (0.0, 0.0)
+            main_mod.IMAGE_SEND_RETRY_DELAY = 0.0
+
+            plugin = main_mod.HundredBillionCardsPlugin(
+                context=MagicMock(),
+                config={"base_url": "https://100.ryusel.com", "admin_token": "tok", "daily_draw_limit": 3},
+            )
+
+            sample_result = {
+                "status": "ok",
+                "username": "tester",
+                "remaining": 2,
+                "dailyLimit": 3,
+                "poolSize": 5,
+                "drawn": [{"card": sample_card(900_000_000_001, "张三", tier=2, score=135), "isNew": True, "tagsResolved": []}],
+            }
+
+            class FakeEvent:
+                def __init__(self, qq: str, msg: str = "/抽卡", fail_image: bool = False):
+                    self.qq = qq
+                    self.message_str = msg
+                    self.fail_image = fail_image
+                    self.sent: list = []
+                    self.stopped = False
+
+                def get_sender_id(self): return self.qq
+                def get_sender_name(self): return "测试群友"
+                def get_group_id(self): return "123456"
+                def plain_result(self, text): return [DummyComp.Plain(text)]
+                def chain_result(self, chain): return list(chain)
+                def stop_event(self): self.stopped = True
+
+                async def send(self, payload):
+                    if self.fail_image and any(isinstance(x, DummyComp.Image) for x in payload):
+                        raise RuntimeError("rich media transfer failed")
+                    self.sent.append(payload)
+
+            async def run_scenarios():
+                created_files: list[pathlib.Path] = []
+                try:
+                    # Scenario 1: First 2 html_render calls return 20-byte "no available server", 3rd returns valid PNG
+                    render_calls = 0
+                    async def flaky_render(*a, **k):
+                        nonlocal render_calls
+                        render_calls += 1
+                        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+                            p = pathlib.Path(tf.name)
+                        created_files.extend([p, p.with_suffix(".png")])
+                        if render_calls < 3:
+                            p.write_bytes(b"no available server\n")
+                        else:
+                            Image.new("RGB", (300, 400), (245, 244, 240)).save(p, format="PNG")
+                        return str(p)
+
+                    api_calls = 0
+                    async def fake_draw(*a, **k):
+                        nonlocal api_calls
+                        api_calls += 1
+                        return sample_result
+
+                    plugin.html_render = flaky_render
+                    plugin.api.draw_group_cards = fake_draw
+
+                    ev1 = FakeEvent("2289160786")
+                    await plugin.draw_command(ev1)
+                    self.assertEqual(render_calls, 3)
+                    self.assertEqual(api_calls, 1)
+                    self.assertTrue(ev1.stopped)
+                    self.assertEqual(len(ev1.sent), 1)
+                    img_comps = [x for x in ev1.sent[0] if isinstance(x, DummyComp.Image)]
+                    self.assertEqual(len(img_comps), 1)
+                    self.assertTrue(img_comps[0].src.endswith(".png"))
+
+                    # Scenario 2: NapCat rejects image send -> plugin falls back to text report with card details
+                    render_calls = 2  # next call succeeds on first render
+                    ev2 = FakeEvent("2215996292", fail_image=True)
+                    await plugin.draw_command(ev2)
+                    self.assertTrue(ev2.stopped)
+                    self.assertEqual(len(ev2.sent), 1)
+                    plain_text = "".join(x.text for x in ev2.sent[0] if isinstance(x, DummyComp.Plain))
+                    self.assertIn("张三", plain_text)
+                    self.assertIn("SR", plain_text)
+                    self.assertIn("文字战报", plain_text)
+
+                    # Scenario 3: Per-QQ in-flight lock blocks concurrent /抽卡 without double-calling backend
+                    gate = asyncio.Event()
+                    started = asyncio.Event()
+                    api_calls = 0
+                    async def slow_draw(*a, **k):
+                        nonlocal api_calls
+                        api_calls += 1
+                        started.set()
+                        await gate.wait()
+                        return sample_result
+
+                    plugin.api.draw_group_cards = slow_draw
+                    ev_a = FakeEvent("3427250991", "/抽卡 2")
+                    ev_b = FakeEvent("3427250991", "/抽卡 2")
+                    task_a = asyncio.create_task(plugin.draw_command(ev_a))
+                    await started.wait()
+                    await plugin.draw_command(ev_b)
+                    self.assertEqual(api_calls, 1)
+                    self.assertEqual(len(ev_b.sent), 1)
+                    busy_text = "".join(x.text for x in ev_b.sent[0] if isinstance(x, DummyComp.Plain))
+                    self.assertIn("出图结算中", busy_text)
+                    gate.set()
+                    await task_a
+                    self.assertEqual(len(ev_a.sent), 1)
+                finally:
+                    for p in created_files:
+                        p.unlink(missing_ok=True)
+                    await plugin.terminate()
+
+            asyncio.run(run_scenarios())
+        finally:
+            for k in list(sys.modules):
+                if k == "astrbot" or k.startswith("astrbot."):
+                    sys.modules.pop(k, None)
+            for k, v in saved_modules.items():
+                if v is not None:
+                    sys.modules[k] = v
+            sys.modules.pop("astrbot_plugin_100bcards.main", None)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ except ImportError:
 
 from .api_client import CardsApiClient, CardsApiConfig, CardsApiError
 from .card_renderer import (
+    RenderedImageError,
     build_draw_template_context,
     crop_rendered_image,
     recommended_scale_level,
@@ -29,6 +30,10 @@ CANCEL_WORDS = {"取消", "退出", "算了", "cancel", "quit", "exit"}
 ALL_WORDS = {"全部", "全抽", "梭哈", "all"}
 # Prevents AstrBot v4.29+ from injecting 1.2 MB Shiki JS and avoids Jinja parsing user card text
 SAFE_HTML_WRAPPER = "<!-- astrbot-t2i-shiki-runtime -->{{ html | safe }}"
+RENDER_MAX_ATTEMPTS = 3
+RENDER_RETRY_DELAYS = (0.6, 1.4)
+IMAGE_SEND_MAX_ATTEMPTS = 2
+IMAGE_SEND_RETRY_DELAY = 0.6
 
 
 def _clean_code_token(raw: str) -> str:
@@ -48,7 +53,7 @@ class SenderScopedSessionFilter(SessionFilter):
     "astrbot_plugin_100bcards",
     "WALKERKILLER",
     "1000亿分之一群友限定抽卡、QQ 凭证绑定与邀请码插件",
-    "1.0.2",
+    "1.0.3",
     "https://github.com/WALKERKILLER/100bcards",
 )
 class HundredBillionCardsPlugin(Star):
@@ -57,6 +62,7 @@ class HundredBillionCardsPlugin(Star):
         self.config = config
         self.api = CardsApiClient()
         self._active_bind_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._active_draws: set[str] = set()
 
     async def terminate(self) -> None:
         tasks = list(self._active_bind_tasks.values())
@@ -397,15 +403,71 @@ class HundredBillionCardsPlugin(Star):
             if self._active_bind_tasks.get(session_key) is task:
                 self._active_bind_tasks.pop(session_key, None)
 
+    async def _render_draw_image_with_retry(
+        self,
+        result: dict[str, Any],
+        sender_name: str,
+    ) -> str:
+        html_doc = render_draw_html(result, sender_name=sender_name)
+        scale_level = recommended_scale_level(result)
+        last_exc: Exception | None = None
+        for attempt in range(1, RENDER_MAX_ATTEMPTS + 1):
+            try:
+                rendered = await self.html_render(
+                    SAFE_HTML_WRAPPER,
+                    {"html": html_doc},
+                    return_url=False,
+                    options={
+                        "full_page": True,
+                        "type": "png",
+                        "device_scale_factor_level": scale_level,
+                    },
+                )
+                if not isinstance(rendered, str) or not rendered.strip():
+                    raise RenderedImageError("html_render returned empty path")
+                if not rendered.startswith(("http://", "https://")):
+                    rendered = await asyncio.to_thread(crop_rendered_image, rendered)
+                return rendered
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "100bcards html_render attempt %d/%d failed: %s",
+                    attempt,
+                    RENDER_MAX_ATTEMPTS,
+                    exc,
+                )
+                if attempt < RENDER_MAX_ATTEMPTS:
+                    delay = RENDER_RETRY_DELAYS[min(attempt - 1, len(RENDER_RETRY_DELAYS) - 1)]
+                    await asyncio.sleep(delay)
+        assert last_exc is not None
+        raise last_exc
+
+    @staticmethod
+    def _build_draw_fallback_text(caption: str, ctx: dict[str, Any], note: str = "") -> str:
+        lines = [caption]
+        for card_vm in ctx["cards"]:
+            stack = f" ×{card_vm['stack_count']}" if card_vm["stack_count"] > 1 else ""
+            new_tag = " [NEW]" if card_vm["is_new"] else ""
+            lines.append(
+                f"• [{card_vm['tier_key']}] {card_vm['name']}{stack}{new_tag}（评分 {card_vm['score']}）"
+            )
+        if note:
+            lines.append(note)
+        return "\n".join(lines)
+
     @filter.command("抽卡", alias={"群友抽卡", "抽群友"})
     async def draw_command(self, event: AstrMessageEvent):
         cfg = self._api_config()
         qq = self._sender_qq(event)
         if not qq:
-            yield event.plain_result("当前消息无法识别为有效 QQ 号，请在 QQ 聊天中使用 /抽卡。")
+            await event.send(event.plain_result("当前消息无法识别为有效 QQ 号，请在 QQ 聊天中使用 /抽卡。"))
+            event.stop_event()
             return
         if not cfg.is_configured:
-            yield self._reply_text(event, "插件尚未配置线上地址或管理凭证，请先联系管理员在 AstrBot WebUI 中完成配置。", qq)
+            await event.send(
+                self._reply_text(event, "插件尚未配置线上地址或管理凭证，请先联系管理员在 AstrBot WebUI 中完成配置。", qq)
+            )
+            event.stop_event()
             return
 
         daily_limit = self._daily_limit()
@@ -420,115 +482,149 @@ class HundredBillionCardsPlugin(Star):
             elif token.isdigit():
                 count = int(token)
                 if count < 1:
-                    yield self._reply_text(event, "抽卡次数至少为 1 次哦，试试 /抽卡 或 /抽卡 3。", qq)
+                    await event.send(self._reply_text(event, "抽卡次数至少为 1 次哦，试试 /抽卡 或 /抽卡 3。", qq))
+                    event.stop_event()
                     return
                 if count > daily_limit:
-                    yield self._reply_text(
-                        event,
-                        f"群内每天最多免费抽 {daily_limit} 次群友卡，发 /抽卡 全部 可一次把今日剩余次数抽完～",
-                        qq,
+                    await event.send(
+                        self._reply_text(
+                            event,
+                            f"群内每天最多免费抽 {daily_limit} 次群友卡，发 /抽卡 全部 可一次把今日剩余次数抽完～",
+                            qq,
+                        )
                     )
+                    event.stop_event()
                     return
             else:
-                yield self._reply_text(
-                    event,
-                    f"用法：/抽卡（单抽）、/抽卡 {daily_limit}（连抽）或 /抽卡 全部。",
-                    qq,
+                await event.send(
+                    self._reply_text(
+                        event,
+                        f"用法：/抽卡（单抽）、/抽卡 {daily_limit}（连抽）或 /抽卡 全部。",
+                        qq,
+                    )
                 )
+                event.stop_event()
                 return
 
+        if qq in self._active_draws:
+            await event.send(self._reply_text(event, "上一轮抽卡正在出图结算中，请稍等几秒再抽～", qq))
+            event.stop_event()
+            return
+
+        self._active_draws.add(qq)
         try:
-            result = await self.api.draw_group_cards(
-                cfg,
-                qq=qq,
-                count=count,
-                daily_limit=daily_limit,
-                draw_all=draw_all,
-            )
-        except CardsApiError as exc:
-            if exc.status == 404:
-                yield self._reply_text(
-                    event,
-                    f"你还没绑定网页账号呢～先发 /绑定 关联账号，每天可免费抽 {daily_limit} 张群友卡并自动同步到网页图鉴！",
-                    qq,
+            try:
+                result = await self.api.draw_group_cards(
+                    cfg,
+                    qq=qq,
+                    count=count,
+                    daily_limit=daily_limit,
+                    draw_all=draw_all,
                 )
+            except CardsApiError as exc:
+                if exc.status == 404:
+                    await event.send(
+                        self._reply_text(
+                            event,
+                            f"你还没绑定网页账号呢～先发 /绑定 关联账号，每天可免费抽 {daily_limit} 张群友卡并自动同步到网页图鉴！",
+                            qq,
+                        )
+                    )
+                    event.stop_event()
+                    return
+                await event.send(self._reply_text(event, f"抽卡暂时不可用：{exc.message}", qq))
+                event.stop_event()
                 return
-            yield self._reply_text(event, f"抽卡暂时不可用：{exc.message}", qq)
-            return
 
-        status = str(result.get("status") or "")
-        remaining = int(result.get("remaining") or 0)
-        limit_used = int(result.get("dailyLimit") or daily_limit)
+            status = str(result.get("status") or "")
+            remaining = int(result.get("remaining") or 0)
+            limit_used = int(result.get("dailyLimit") or daily_limit)
 
-        if status == "empty_pool":
-            yield self._reply_text(
-                event,
-                f"群友限定池现在还是空的！快去网页版「我的群友卡」填份问卷，成为第一位入池的群友吧～{self._site_hint(cfg)}",
-                qq,
-            )
-            return
-
-        if status == "quota_exhausted":
-            yield self._reply_text(
-                event,
-                f"今天免费的 {limit_used} 次群友抽卡已经用完啦，明天 0 点刷新；也可以去网页版开卡包继续抽～{self._site_hint(cfg)}",
-                qq,
-            )
-            return
-
-        if status == "quota_exceeded":
-            yield self._reply_text(
-                event,
-                f"今天还剩 {remaining} 次免费机会（共 {limit_used} 次），不够一次抽 {count} 张哦～发 /抽卡 {remaining} 可以把剩下的全抽完！",
-                qq,
-            )
-            return
-
-        drawn = list(result.get("drawn") or [])
-        if not drawn:
-            yield self._reply_text(event, "这次没有抽到卡片，请稍后再试。", qq)
-            return
-
-        sender_name = str(event.get_sender_name() or result.get("username") or qq)
-        ctx = build_draw_template_context(result, sender_name=sender_name)
-
-        # Build concise, engaging text summary alongside the rendered image
-        summary_parts = [f"{c['key']}×{c['count']}" for c in ctx["summary_chips"]]
-        new_part = f"，新收录 {ctx['new_count']} 张" if ctx["new_count"] > 0 else ""
-        dupe_part = "（重复卡已叠放）" if ctx["has_dupes"] else ""
-        caption = (
-            f"抽出 {ctx['total_pulls']} 张群友卡{dupe_part}：{' · '.join(summary_parts)}{new_part}\n"
-            f"已同步至网页图鉴｜今日剩余 {remaining}/{limit_used} 次"
-        )
-
-        try:
-            html_doc = render_draw_html(result, sender_name=sender_name)
-            rendered = await self.html_render(
-                SAFE_HTML_WRAPPER,
-                {"html": html_doc},
-                return_url=False,
-                options={
-                    "full_page": True,
-                    "type": "png",
-                    "device_scale_factor_level": recommended_scale_level(result),
-                },
-            )
-            if isinstance(rendered, str) and not rendered.startswith(("http://", "https://")):
-                rendered = await asyncio.to_thread(crop_rendered_image, rendered)
-            image_comp = (
-                Comp.Image.fromURL(rendered)
-                if isinstance(rendered, str) and rendered.startswith(("http://", "https://"))
-                else Comp.Image.fromFileSystem(rendered)
-            )
-            chain = [*self._mention_prefix(event, qq), Comp.Plain(caption), image_comp]
-            yield event.chain_result(chain)
-        except Exception as exc:
-            logger.exception("100bcards html_render failed, falling back to text: %s", exc)
-            fallback_lines = [caption]
-            for card_vm in ctx["cards"]:
-                stack = f" ×{card_vm['stack_count']}" if card_vm["stack_count"] > 1 else ""
-                new_tag = " [NEW]" if card_vm["is_new"] else ""
-                fallback_lines.append(
-                    f"• [{card_vm['tier_key']}] {card_vm['name']}{stack}{new_tag}（评分 {card_vm['score']}）"
+            if status == "empty_pool":
+                await event.send(
+                    self._reply_text(
+                        event,
+                        f"群友限定池现在还是空的！快去网页版「我的群友卡」填份问卷，成为第一位入池的群友吧～{self._site_hint(cfg)}",
+                        qq,
+                    )
                 )
-            yield self._reply_text(event, "\n".join(fallback_lines), qq)
+                event.stop_event()
+                return
+
+            if status == "quota_exhausted":
+                await event.send(
+                    self._reply_text(
+                        event,
+                        f"今天免费的 {limit_used} 次群友抽卡已经用完啦，明天 0 点刷新；也可以去网页版开卡包继续抽～{self._site_hint(cfg)}",
+                        qq,
+                    )
+                )
+                event.stop_event()
+                return
+
+            if status == "quota_exceeded":
+                await event.send(
+                    self._reply_text(
+                        event,
+                        f"今天还剩 {remaining} 次免费机会（共 {limit_used} 次），不够一次抽 {count} 张哦～发 /抽卡 {remaining} 可以把剩下的全抽完！",
+                        qq,
+                    )
+                )
+                event.stop_event()
+                return
+
+            drawn = list(result.get("drawn") or [])
+            if not drawn:
+                await event.send(self._reply_text(event, "这次没有抽到卡片，请稍后再试。", qq))
+                event.stop_event()
+                return
+
+            sender_name = str(event.get_sender_name() or result.get("username") or qq)
+            ctx = build_draw_template_context(result, sender_name=sender_name)
+
+            # Build concise, engaging text summary alongside the rendered image
+            summary_parts = [f"{c['key']}×{c['count']}" for c in ctx["summary_chips"]]
+            new_part = f"，新收录 {ctx['new_count']} 张" if ctx["new_count"] > 0 else ""
+            dupe_part = "（重复卡已叠放）" if ctx["has_dupes"] else ""
+            caption = (
+                f"抽出 {ctx['total_pulls']} 张群友卡{dupe_part}：{' · '.join(summary_parts)}{new_part}\n"
+                f"已同步至网页图鉴｜今日剩余 {remaining}/{limit_used} 次"
+            )
+
+            rendered: str | None = None
+            try:
+                rendered = await self._render_draw_image_with_retry(result, sender_name)
+            except Exception as exc:
+                logger.exception("100bcards html_render exhausted retries, falling back to text: %s", exc)
+
+            if rendered is not None:
+                image_comp = (
+                    Comp.Image.fromURL(rendered)
+                    if rendered.startswith(("http://", "https://"))
+                    else Comp.Image.fromFileSystem(rendered)
+                )
+                chain = [*self._mention_prefix(event, qq), Comp.Plain(caption), image_comp]
+                for send_attempt in range(1, IMAGE_SEND_MAX_ATTEMPTS + 1):
+                    try:
+                        await event.send(event.chain_result(chain))
+                        event.stop_event()
+                        return
+                    except Exception as send_exc:
+                        logger.warning(
+                            "100bcards image send attempt %d/%d failed: %s",
+                            send_attempt,
+                            IMAGE_SEND_MAX_ATTEMPTS,
+                            send_exc,
+                        )
+                        if send_attempt < IMAGE_SEND_MAX_ATTEMPTS:
+                            await asyncio.sleep(IMAGE_SEND_RETRY_DELAY)
+
+            fallback_text = self._build_draw_fallback_text(
+                caption,
+                ctx,
+                note=f"（当前卡图渲染服务抖动，已改为文字战报，卡片已安全存入网页图鉴{self._site_hint(cfg)}）",
+            )
+            await event.send(self._reply_text(event, fallback_text, qq))
+            event.stop_event()
+        finally:
+            self._active_draws.discard(qq)
