@@ -137,7 +137,7 @@ jobs:
             sleep 1
           done
 
-          # Retain newest 5 releases
-          ls -1dt /opt/100bcards/releases/* 2>/dev/null | tail -n +6 | xargs -r rm -rf
-          ls -1t /opt/100bcards/var/backups/pre-*.sqlite 2>/dev/null | tail -n +6 | xargs -r rm -f
+          # Retain newest 5 releases and pre-upgrade backups
+          (ls -1dt /opt/100bcards/releases/* 2>/dev/null || true) | tail -n +6 | xargs -r rm -rf
+          (ls -1t /opt/100bcards/var/backups/pre-*.sqlite 2>/dev/null || true) | tail -n +6 | xargs -r rm -f
           REMOTE
