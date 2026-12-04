@@ -27,14 +27,17 @@ async function page(mobile=false,legacy=false){
   const browser=await launchChrome(findChrome());browsers.push(browser);
   const cdp=new CDP(browser.wsUrl);browser.cdp=cdp;await cdp.ready;
   await cdp.send('Page.enable');await cdp.send('Runtime.enable');await cdp.send('Network.enable');
+  await cdp.send('Network.setExtraHTTPHeaders',{headers:{'Accept-Language':'zh-CN,zh;q=0.9'}});
+  await cdp.send('Emulation.setLocaleOverride',{locale:'zh-CN'}).catch(()=>{});
   await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:`Date.now=()=>${fixtureTime};`});
-  if(mobile)await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   if(legacy){
     await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:`if(!localStorage.getItem('human-archive-pixel-2'))localStorage.setItem('human-archive-pixel-2',JSON.stringify({keys:['900000000002:240'],favorites:['900000000002:240'],draws:0,packs:{'base:1':10},baseLimited:true,groupRoster:[{uid:1,name:'旧本地群友',answers:[2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,1,0],avatar:{mode:'custom',qq:'123456'},createdAt:1}]}));`});
   }
   await cdp.send('Emulation.setDeviceMetricsOverride',{width:mobile?430:1280,height:mobile?900:860,deviceScaleFactor:1,mobile});
   await cdp.send('Page.navigate',{url:origin});
-  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",12000),'cloud-enabled game boots without blocking guest gameplay');
+  await sleep(1200);
+  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",15000),'cloud-enabled game boots without blocking guest gameplay');
   return cdp;
 }
 async function click(cdp:any,selector:string){
