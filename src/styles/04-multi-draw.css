@@ -65,6 +65,55 @@
 .multi-switch[aria-checked="true"] i{background:linear-gradient(180deg,#c99536,#96621a)}
 .multi-switch[aria-checked="true"] i:after{transform:translateX(10px)}
 
+/* 单抽跳过动画开关（主页与结果栏共用暖纸锻金胶囊） */
+.draw-prefs{display:flex;align-items:center;justify-content:center;width:min(100%,388px);margin:4px auto 0;padding:0 2px}
+.skip-switch{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px 0 10px;border:0;border-radius:99px;font:inherit;font-size:11.5px;font-weight:750;letter-spacing:.05em;white-space:nowrap;
+  color:var(--muted,#7a7066);background:#fffdf9c4;
+  box-shadow:inset 0 0 0 1px #221b251c,0 1px 3px #0000000d,inset 0 1px 0 #fff;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .14s var(--ease),background .2s,color .2s,box-shadow .2s}
+.skip-switch[hidden]{display:none}
+.skip-switch:active{transform:scale(.96)}
+.skip-switch:focus-visible{outline:2px solid #c99536;outline-offset:2px}
+.skip-switch-ico{width:12px;height:12px;flex:none;color:#9b8d7a;transition:color .2s}
+.skip-track{position:relative;display:block;flex:none;width:24px;height:13px;border-radius:99px;background:#cfc8ba;box-shadow:inset 0 1px 2px #0000002e;transition:background .2s}
+.skip-track:after{content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #00000040;transition:transform .2s var(--ease)}
+.skip-switch[aria-checked="true"]{color:#5a3808;background:linear-gradient(180deg,#fffdf4,#f7ead0);
+  box-shadow:inset 0 0 0 1px #c9953685,0 3px 10px -4px #96621a45,inset 0 1px 0 #fff}
+.skip-switch[aria-checked="true"] .skip-switch-ico{color:var(--gold2)}
+.skip-switch[aria-checked="true"] .skip-track{background:linear-gradient(180deg,#c99536,#96621a)}
+.skip-switch[aria-checked="true"] .skip-track:after{transform:translateX(11px)}
+@media(hover:hover){
+  .skip-switch:hover{color:var(--ink);box-shadow:inset 0 0 0 1px #c9a76a88,0 2px 6px -2px #3a2a1a26,inset 0 1px 0 #fff}
+  .skip-switch[aria-checked="true"]:hover{color:#462a04;box-shadow:inset 0 0 0 1.2px #c99536b0,0 4px 12px -4px #96621a55,inset 0 1px 0 #fff}
+}
+.result-bar-right{display:inline-flex;align-items:center;gap:6px;margin-left:auto;transition:opacity .18s ease}
+#resultView.ceremonial .result-bar-right{opacity:0;pointer-events:none}
+.skip-switch.compact{height:26px;padding:0 7px 0 8px;gap:5px;font-size:11px}
+.skip-switch.compact .skip-track{width:22px;height:12px}
+.skip-switch.compact .skip-track:after{width:8px;height:8px}
+.skip-switch.compact[aria-checked="true"] .skip-track:after{transform:translateX(10px)}
+
+/* 单抽仪式中浮现的二游「跳过 ▸▸」按钮 + 极速显现动画 */
+.single-skip{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:42;
+  display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 14px;border:1px solid #d5c4a3;border-radius:99px;
+  color:var(--ink);background:linear-gradient(180deg,#fffdf9eb,#f3ebdaeb);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  box-shadow:0 2px 0 #cfc0a4,0 10px 22px -8px #3a2a1a55,inset 0 1px 0 #fff;
+  font:750 12px/1 Archive,system-ui,sans-serif;letter-spacing:.12em;cursor:pointer;
+  transition:transform .14s var(--ease),background .2s,border-color .2s,color .2s;animation:single-skip-in .22s var(--ease) both;-webkit-tap-highlight-color:transparent}
+.single-skip[hidden]{display:none}
+.single-skip svg{width:13px;height:13px;color:var(--gold2);pointer-events:none}
+.single-skip:active{transform:scale(.95)}
+.single-skip.dark{color:#fff8ea;background:#1d1633cc;border-color:#ffe4a052;box-shadow:0 8px 22px -6px #0b0816aa,inset 0 1px 0 #ffffff24}
+.single-skip.dark svg{color:#ffe4a0}
+@media(hover:hover){
+  .single-skip:hover{border-color:#c9a76a;background:linear-gradient(180deg,#fff,#f7eedb)}
+  .single-skip.dark:hover{background:#2d234ae0;border-color:#ffe4a08c}
+}
+@keyframes single-skip-in{from{opacity:0;transform:translateY(-6px) scale(.96)}to{opacity:1;transform:none}}
+.card.reveal-instant{--radar-delay:0s}
+.card.reveal-instant .card-body{animation:quick-reveal .18s cubic-bezier(.2,.85,.3,1) backwards,sway 9s .18s ease-in-out infinite}
+@keyframes quick-reveal{0%{opacity:0;transform:translateY(10px) scale(.96)}100%{opacity:1;transform:none}}
+
 /* 3. 第一幕：全屏十连星穹启封仪式（纯 GPU 合成层） */
 .multi-ceremony{--mc-glow:#d9bd7c;--mc-glow2:#fff1c9;position:fixed;inset:0;z-index:58;display:grid;place-items:center;overflow:hidden;isolation:isolate;
   background:radial-gradient(circle at 50% 45%,#2c2348 0%,#161128 56%,#0b0816 100%);
@@ -221,15 +270,16 @@ body[data-screen="multi"] .frame{transition:max-width .24s var(--ease)}
 @media(max-width:430px){
   .pile-count{left:calc(50% + min(22vw,94px));padding:4px 9px 4px 7px;gap:5px}
   .pile-num{font-size:13.5px}
-  .draw-row,.multi-actions{width:100%;gap:8px}
+  .draw-row,.draw-prefs,.multi-actions{width:100%;gap:8px}
   .draw-btn{min-height:54px;padding:7px 8px 6px;border-radius:15px}
   .draw-btn-main{font-size:13.5px}
   .draw-btn.multi .draw-btn-main{font-size:14px}
   .multi-head h2{font-size:23px}
   .multi-switch{padding:0 7px;gap:5px}
+  .skip-switch.compact{padding:0 6px 0 7px;font-size:10.5px}
 }
 @media(prefers-reduced-motion:reduce){
-  .draw-sheen:after,.mc-rays,.mc-ring,.mc-core,.mc-slash,.mc-grade,.mcard.dealt,.mcard-back.t3,.mcard-back.t4,.mcard.just-flipped .mcard-sheen:after{animation:none!important}
+  .draw-sheen:after,.mc-rays,.mc-ring,.mc-core,.mc-slash,.mc-grade,.mcard.dealt,.mcard-back.t3,.mcard-back.t4,.mcard.just-flipped .mcard-sheen:after,.single-skip,.card.reveal-instant .card-body{animation:none!important}
   .mcard-inner{transition:none!important}
 }
 

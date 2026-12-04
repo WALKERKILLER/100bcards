@@ -16,7 +16,8 @@ describe('cloud data contracts and legacy preservation',()=>{
     expect(()=>validateDraft({...draft,avatar:{...draft.avatar,pxGrid:['url(x)']}},true)).toThrow();
   });
   it('strips questionnaires from cloud saves and rejects nested unsafe fields',()=>{
-    expect(cleanSave({keys:[],packs:{'base:1':10},groupRoster:[{answers:[1],avatar:{qq:'123456'}}]})).toEqual({keys:[],packs:{'base:1':10}});
+    expect(cleanSave({keys:[],packs:{'base:1':10},skipAnim:true,groupRoster:[{answers:[1],avatar:{qq:'123456'}}]})).toEqual({keys:[],packs:{'base:1':10},skipAnim:true});
+    expect(()=>cleanSave({keys:[],skipAnim:'yes'})).toThrow();
     expect(()=>cleanSave({keys:[],packs:{'base:1':-1}})).toThrow();
     expect(()=>cleanSave({keys:[],localGroupCards:[{avatar:{qqUrl:'private'}}]})).toThrow();
     expect(publicProjection({id:1,groupUid:1,x:Infinity,answers:[1],deterministic:{luck:0},avatar:{mode:'custom',qq:'123456'},attributes:[{name:'体质',z:2,score:90}]})).toMatchObject({id:1,x:null,avatar:{mode:'custom'},attributes:[{name:'体质',score:90}]});

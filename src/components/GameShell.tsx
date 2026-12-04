@@ -111,9 +111,19 @@ export function GameShell() {
             </div>
 
             <div className="tray-wrap" id="trayWrap" hidden>
-              <div className="tray-shell">
+              <button type="button" className="tray-nav prev" id="trayPrev" hidden disabled aria-label="向左查看卡包" title="向左查看卡包">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M10.2 3.4 5.6 8l4.6 4.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <div className="tray-shell" id="trayShell">
                 <div className="tray" id="tray" role="list" aria-label="我的卡包" />
               </div>
+              <button type="button" className="tray-nav next" id="trayNext" hidden disabled aria-label="向右查看卡包" title="向右查看卡包">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M5.8 3.4 10.4 8l-4.6 4.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
             </div>
 
             <div className="draw-row" id="drawRow">
@@ -138,6 +148,23 @@ export function GameShell() {
                 <span className="draw-cost" id="drawManyCost" />
               </button>
             </div>
+
+            <div className="draw-prefs" id="drawPrefs">
+              <button
+                type="button"
+                className="skip-switch"
+                id="skipAnimToggle"
+                role="switch"
+                aria-checked="false"
+                aria-label="单抽跳过动画"
+              >
+                <svg className="skip-switch-ico" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3.5 3.5 8 8l-4.5 4.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span id="skipAnimLabel">跳过动画</span>
+                <i className="skip-track" aria-hidden="true" />
+              </button>
+            </div>
           </section>
 
           <section className="result" id="resultView" hidden aria-label="抽到的人生档案">
@@ -147,7 +174,24 @@ export function GameShell() {
                 <span id="resultBackLabel">返回开包</span>
               </button>
               <span className="result-progress" id="resultProgress" hidden />
-              <button type="button" className="icon-button favorite" id="favoriteButton" data-icon="heart" aria-label="收藏档案" aria-pressed="false" />
+              <div className="result-bar-right">
+                <button
+                  type="button"
+                  className="skip-switch compact"
+                  id="resultSkipToggle"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="单抽跳过动画"
+                  hidden
+                >
+                  <svg className="skip-switch-ico" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3.5 3.5 8 8l-4.5 4.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span id="resultSkipLabel">跳过动画</span>
+                  <i className="skip-track" aria-hidden="true" />
+                </button>
+                <button type="button" className="icon-button favorite" id="favoriteButton" data-icon="heart" aria-label="收藏档案" aria-pressed="false" />
+              </div>
             </div>
             <p className="past-line" id="pastLine" hidden />
             <div className="card-stage" id="cardStage">
@@ -313,6 +357,12 @@ export function GameShell() {
 
       <MultiCeremonyOverlay />
       <GroupSummonOverlay />
+      <button type="button" className="single-skip" id="singleSkipBtn" hidden aria-label="跳过当前动画">
+        <span id="singleSkipLabel">跳过</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3.5 3.5 8 8l-4.5 4.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
       <div className="flash" id="flash" aria-hidden="true" />
       <div className="ur-splash" id="urSplash" aria-hidden="true"><i /><u /><b>UR</b></div>
       <canvas id="fx" aria-hidden="true" />

@@ -216,7 +216,71 @@ try {
   await sleep(400);
   assert(await cdp.eval(`document.getElementById('groupViewTitle')?.textContent === '群友卡池管理台' && document.querySelectorAll('.grp-roster-item').length === 1`), 'admin console unlocks with valid passphrase and lists member');
 
-  // 9. Legacy localStorage reload persistence & Mobile 430x900 sticky bottom bar
+  // 9. Desktop pack rail scrolling & single-pull skip animation
+  await cdp.eval(`(() => {
+    const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
+    raw.packs = {
+      'base:1': 10, 'gold:5': 2, 'rare:3': 2, 'meme:5': 2, 'group:1': 2,
+      'asia:3': 1, 'europe:3': 1, 'africa:3': 1, 'americas:3': 1, 'oceania:3': 1,
+      'past:1': 1, 'namesake:1': 1,
+    };
+    raw.currentPack = 'base:1';
+    raw.skipAnim = false;
+    localStorage.setItem('human-archive-pixel-2', JSON.stringify(raw));
+  })()`);
+  await cdp.send('Page.reload');
+  await sleep(1400);
+  const railCheck = await cdp.eval(`(() => {
+    const tray = document.getElementById('tray');
+    const shell = document.getElementById('trayShell');
+    const prev = document.getElementById('trayPrev');
+    const next = document.getElementById('trayNext');
+    const before = tray.scrollLeft;
+    shell.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, deltaMode: 0, bubbles: true, cancelable: true }));
+    const afterWheel = tray.scrollLeft;
+    return {
+      overflow: tray.scrollWidth > tray.clientWidth,
+      navVisible: !prev.hidden && !next.hidden,
+      before,
+      afterWheel,
+    };
+  })()`);
+  assert(railCheck.overflow && railCheck.navVisible && railCheck.afterWheel > railCheck.before, `desktop pack rail exposes nav controls and scrolls horizontally via wheel (${JSON.stringify(railCheck)})`);
+
+  await cdp.eval(`document.getElementById('trayNext').click()`);
+  await sleep(400);
+  const afterNext = await cdp.eval(`Math.round(document.getElementById('tray').scrollLeft)`);
+  assert(afterNext > railCheck.afterWheel, `desktop pack rail #trayNext scrolls right (${afterNext}px)`);
+
+  await cdp.eval(`document.getElementById('drawSingle').click()`);
+  await cdp.waitFor(`!document.getElementById('resultView').hidden`, 4000);
+  await sleep(80);
+  const singleSkipOk = await cdp.eval(`(() => {
+    const btn = document.getElementById('singleSkipBtn');
+    const wasVisible = !btn.hidden;
+    btn.click();
+    return {
+      wasVisible,
+      nowHidden: btn.hidden,
+      ctaReady: !document.querySelector('.cta-row')?.classList.contains('waiting'),
+    };
+  })()`);
+  assert(singleSkipOk.wasVisible && singleSkipOk.nowHidden && singleSkipOk.ctaReady, 'floating #singleSkipBtn skips running single-pull ceremony immediately');
+
+  await cdp.eval(`document.getElementById('resultSkipToggle').click()`);
+  await sleep(100);
+  await cdp.eval(`document.getElementById('againButton').click()`);
+  await sleep(250);
+  await cdp.eval(`document.getElementById('drawSingle').click()`);
+  await sleep(140);
+  const instantSingle = await cdp.eval(`({
+    visible: !document.getElementById('resultView').hidden,
+    ctaReady: !document.querySelector('.cta-row')?.classList.contains('waiting'),
+    persisted: JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}').skipAnim === true,
+  })`);
+  assert(instantSingle.visible && instantSingle.ctaReady && instantSingle.persisted, 'persisted skipAnim toggle reveals single draws immediately');
+
+  // 10. Legacy localStorage reload persistence & Mobile 430x900 sticky bottom bar
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 2, mobile: true });
   await cdp.eval(`(() => {
     const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
@@ -242,7 +306,7 @@ try {
   })()`);
   assert(sticky.position === 'sticky' && sticky.bottom >= sticky.vh - 2 && sticky.bottom <= sticky.vh + 2, `mobile 10-pull .multi-actions sticky flush at viewport bottom (${sticky.bottom}/${sticky.vh}px)`);
 
-  // 10. Zero runtime/network errors
+  // 11. Zero runtime/network errors
   assert(cdp.errors.length === 0, `zero console/runtime errors (${cdp.errors.length})`);
   assert(cdp.failedRequests.length === 0, `zero failed network requests (${cdp.failedRequests.length})`);
   console.log('\nverify-e2e: all behavioral parity checks passed');

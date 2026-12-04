@@ -6166,7 +6166,7 @@ function readUrPity(value,keys,gifted){
   return keys.some(key=>!gifts.has(key)&&loadPerson(key).tier===4)?-1:0;
 }
 function load(){
-  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[]};
+  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,skipAnim:false,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[]};
   try{
     let raw=activeHooks.initialSave||JSON.parse(localStorage.getItem(STORE));
     if(cloudMode&&raw)raw=remapLegacyGroups(raw);
@@ -6211,7 +6211,7 @@ function load(){
         pending=null;
       }
     }
-    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[]};
+    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[]};
   }catch{
     storageIssue=true;
     return fresh;
@@ -7027,18 +7027,41 @@ function burstFx(rect,tier){
   ripples(x,y,TIER_COLORS[tier],2+Math.min(tier,2),Math.max(innerWidth,innerHeight)*(.3+tier*.08),1.4,.22);
   emit(x,y,30+tier*22,{colors:DOT_COLORS[tier],spread:2.2,speed:[90,420+tier*60],life:[.8,1.6+tier*.2],size:[1.2,3.4],gravity:-40,drag:2.2,jitter:rect.width*.6});
 }
-const dim=byId('dim'),urSplash=byId('urSplash'),frame=byId('frame'),rays=byId('rays'),beat=byId('beat');
+const dim=byId('dim'),urSplash=byId('urSplash'),frame=byId('frame'),rays=byId('rays'),beat=byId('beat'),singleSkipBtn=byId('singleSkipBtn');
+let ceremonyActive=false,ceremonyPerson=null;
+function setSingleSkipVisible(show,dark=false){
+  views.result?.classList.toggle('ceremonial',Boolean(show));
+  if(!singleSkipBtn)return;
+  singleSkipBtn.hidden=!show;
+  singleSkipBtn.classList.toggle('dark',Boolean(dark));
+}
 function dimTo(value){dim.style.opacity=String(value);}
 function endCeremony(){
-  revealTimers.forEach(clearTimeout);revealTimers=[];ctaRow?.classList.remove('waiting');
+  revealTimers.forEach(clearTimeout);revealTimers=[];
+  ceremonyActive=false;ceremonyPerson=null;setSingleSkipVisible(false);
+  ctaRow?.classList.remove('waiting');
   clearTransientFx();dimTo(0);urSplash.classList.remove('go');rays.classList.remove('go');beat.classList.remove('go');card?.classList.remove('foil','dissolve');
+}
+function skipSingleCeremony(){
+  if(!ceremonyActive||screen!=='result')return;
+  const person=ceremonyPerson??viewed;
+  endCeremony();
+  cardStage.classList.remove('stack-pending');
+  cardStage.classList.add('lit');
+  card.classList.remove('hold','foil','dissolve','reveal-0','reveal-1','reveal-2','reveal-3','reveal-4');
+  card.querySelectorAll('.card-back,.foil-skin').forEach(el=>el.remove());
+  card.classList.add('reveal-instant');
+  if(person)sfx('reveal',person.tier);
+  if(resultSource==='home'&&!revealQueue.length)checkTrophies();
 }
 function cardCenter(){const r=card.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r];}
 const ctaRow=document.querySelector('.cta-row');
 const REVEAL_DONE=[650,1250,2600,4700,7000];
 function ceremony(person){
   const tier=person.tier,colors=TIER_COLORS[tier],at=(ms,run)=>revealTimers.push(setTimeout(run,ms));
-  at(REVEAL_DONE[tier],()=>{ctaRow.classList.remove('waiting');if(!revealQueue.length)checkTrophies();});
+  ceremonyActive=true;ceremonyPerson=person;
+  setSingleSkipVisible(true,tier>=2);
+  at(REVEAL_DONE[tier],()=>{ceremonyActive=false;ceremonyPerson=null;setSingleSkipVisible(false);ctaRow.classList.remove('waiting');if(!revealQueue.length)checkTrophies();});
   const present=()=>{
     cardStage.classList.remove('stack-pending');
     cardStage.classList.add('lit');
@@ -7184,7 +7207,7 @@ function show(target){
   for(const key of Object.keys(views))views[key].hidden=key!==target;
   updateSharedDock(target);
   if(target!==previous){window.scrollTo(0,0);mainViewport.scrollTop=tabScroll[target]??0;}
-  if(target==='home'){wakePack();try{updateDrawRow();}catch{}}
+  if(target==='home'){wakePack();try{updateDrawRow();scheduleTrayScrollState();}catch{}}
   kickMini();
 }
 function updateSound(){
@@ -7296,11 +7319,12 @@ function nameOf(p){
   if(LANG==='ja'&&p.historical&&/^(CN|JP|KR|KP|TW|HK|MO)$/.test(p.historical.country))return toHant(p.name);
   return !LANG.startsWith('zh')&&p.historical?historicalById.get(p.id)?.[16]??p.name:p.name;
 }
-function renderPerson(p,source,animate=false){
+function renderPerson(p,source,animate=false,opts={}){
   viewed=p;resultSource=source;
   {const owner=save.pastLives?.[personKey(p)],line=byId('pastLine');line.hidden=!owner;line.textContent=owner?owner+'的前世是：':'';}
   endCeremony();
-  const reveal=animate&&!motion.matches;
+  const quick=Boolean(opts.quick);
+  const reveal=animate&&!quick&&!motion.matches;
   const shown=p.isGroup?Math.max(4,tagsPerRow()):tagsPerRow();
   const tags=p.tags.slice(0,shown).map(tagMarkup).join('')+(p.tags.length>shown?`<button class="ability-more" data-more-tags>查看更多<b>${p.tags.length}</b></button>`:'');
   const historical=p.historical;
@@ -7324,7 +7348,7 @@ function renderPerson(p,source,animate=false){
     lifeBlock=`<dl class="life"><div><dt>抽到时</dt><dd>${formatAge(p.age)}</dd></div><div><dt>还能活</dt><dd>${lifeKnown?ageApprox+formatRemaining(p.remaining):'—'}</dd></div><div class="life-span ${lifeTier?'rare-life '+lifeRarity:''}"><dt><button type="button" class="life-rank-trigger" data-life-rank aria-label="一生寿命，查看寿命排名">一生寿命${badge(lifeTier)}</button></dt><dd>${lifeKnown?ageApprox+formatAge(p.life):'未详'}</dd></div></dl>${lifeKnown?`<div class="life-line ${lifeTier?lifeRarity:''}" role="progressbar" aria-label="已度过的寿命" aria-valuenow="${Math.round(100*p.age/p.life)}"><i style="width:${(100*p.age/p.life).toFixed(2)}%"></i></div>`:''}`;
   }
   cardStage.className='card-stage '+grade+(reveal?'':' lit');
-  card.className=`card rarity-frame ${grade}${reveal?' hold':''}`;
+  card.className=`card rarity-frame ${grade}${reveal?' hold':quick&&!motion.matches?' reveal-instant':''}`;
   renderCardStack(source==='home'&&revealTotal>1?revealTotal:0,reveal);
   card.innerHTML=`<div class="card-body">${[1,2,3].map(z=>`<i class="edge" style="--z:-${z}px"></i>`).join('')}${reveal&&p.tier?'<div class="card-back" aria-hidden="true"></div>':''}<div class="card-inner">${reveal&&p.tier===4?'<div class="foil-skin" aria-hidden="true"><i></i></div>':''}${p.tier===3?`<div class="twinkles" aria-hidden="true">${'<i></i>'.repeat(11)}</div>`:''}${p.tier===4?`<div class="ur-motes" aria-hidden="true">${UR_MOTES}</div>`:''}<div class="portrait"><canvas width="672" height="352" aria-hidden="true"></canvas><div class="portrait-meta">${serial(p)}</div></div>
     <div class="record"><div class="record-content"><div class="name-row"><span class="rarity name-grade ${grade}">${grade}</span><h2 id="personName" tabindex="-1">${safe(nameOf(p))}</h2><span class="card-score" aria-label="${p.score} 分">${p.score}</span></div>${originLine}
@@ -7339,6 +7363,9 @@ function renderPerson(p,source,animate=false){
   byId('resultBackLabel').textContent=source==='binder'?'返回图鉴':source==='multi'?'返回结果':source==='gift'?'返回':'返回开包';
   updateAgain(source);
   ctaRow.hidden=source==='binder'||source==='gift'||source==='multi';
+  const resultSkip=byId('resultSkipToggle');
+  if(resultSkip)resultSkip.hidden=source!=='home';
+  syncSkipAnimUI();
   byId('shareRow').hidden=source!=='binder'||isNamesakeCard(personKey(p))||!!p.isGroup;
   favoriteState();counters();show('result');
   fitCardText();
@@ -7346,7 +7373,10 @@ function renderPerson(p,source,animate=false){
   setupTwinkles();
   ctaRow.classList.toggle('waiting',reveal);
   if(reveal)ceremony(p);
-  else if(source==='home'&&!revealQueue.length)checkTrophies();
+  else{
+    if(quick)sfx('reveal',p.tier);
+    if(source==='home'&&!revealQueue.length)checkTrophies();
+  }
 }
 if(typeof ResizeObserver==='function')new ResizeObserver(fitCardText).observe(card);
 else addEventListener('resize',fitCardText);
@@ -7804,6 +7834,11 @@ function autoTear(event){
   dismissGuide();
   cancelTearFrame();
   createPending();
+  if(skipAnimOn()){
+    setTear(1);
+    finishPack();
+    return;
+  }
   animateTear();
 }
 function animateTear(){
@@ -7881,6 +7916,14 @@ function finishPack(){
   save.pending=null;
   {const people=[person,...revealQueue];trophyOnPack(packKey,people);pityAfterPack(people);addCharge(people.map(p=>p.tier));}
   storeSave();counters();
+  if(skipAnimOn()){
+    pending=null;
+    opening=false;
+    pouch.removeAttribute('aria-busy');
+    try{setTear(0);}catch(e){console.warn('Pack reset interrupted',e);}
+    try{renderPerson(person,'home',false,{quick:true});}catch(e){console.warn('Card presentation interrupted',e);recoverPackInput();}
+    return;
+  }
   const rect=pouch.getBoundingClientRect();
   stage.classList.add('opening');
   pack3d.flyStart=performance.now();wakePack();
@@ -8326,10 +8369,11 @@ function resetCardSwipe(settle=false){
 async function advanceResult(direction=-1){
   if(!canAdvanceResult())return;
   if(!revealQueue.length&&resultSource!=='home'){sfx('tick');prepareNext();return;}
+  const fastSkip=skipAnimOn();
   cardStage.classList.add('advancing');
   sfx(revealQueue.length?'flip':'tick');
   try{
-    if(!motion.matches&&typeof card.animate==='function'){
+    if(!fastSkip&&!motion.matches&&typeof card.animate==='function'){
       const start=getComputedStyle(card).transform;
       const exit=direction*(innerWidth+card.offsetWidth)/2;
       const slide=card.animate([
@@ -8342,7 +8386,7 @@ async function advanceResult(direction=-1){
     resetCardSwipe();
     cardStage.classList.remove('advancing');
     if(screen==='result'){
-      if(revealQueue.length)renderPerson(revealQueue.shift(),'home',true);
+      if(revealQueue.length)renderPerson(revealQueue.shift(),'home',!fastSkip,{quick:fastSkip});
       else prepareNext();
     }
   }
@@ -8750,7 +8794,7 @@ function renderTray(){
   }
   // No warming/texture upload/thumbnail reconstruction just because the player returns home.
   if(added)warmPackLabels(ownedPacks());
-  renderPile();kickMini();
+  renderPile();kickMini();scheduleTrayScrollState();
 }
 // how many of the floating pack are left, shown beside it as an archive ticket badge
 const COST_PACK_ICO='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.2" width="10" height="11.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 5h10M8 7l.7 1.5L10.2 9.2l-1.5.7L8 11.4l-.7-1.5-1.5-.7 1.5-.7Z" fill="currentColor" stroke="currentColor" stroke-width=".6" stroke-linejoin="round"/></svg>';
@@ -8758,6 +8802,20 @@ const CARD_BACK_SVG='<svg viewBox="0 0 64 80" fill="none" aria-hidden="true"><re
 const MULTI_KEY='archive-multi';
 function multiOn(){try{return localStorage.getItem(MULTI_KEY)!=='off';}catch{return true;}}
 function setMulti(on){try{localStorage.setItem(MULTI_KEY,on?'on':'off');}catch{}updateDrawRow();}
+function skipAnimOn(){return save.skipAnim===true;}
+function syncSkipAnimUI(){
+  const on=skipAnimOn();
+  for(const id of ['skipAnimToggle','resultSkipToggle']){
+    const btn=byId(id);
+    if(btn)btn.setAttribute('aria-checked',String(on));
+  }
+}
+function setSkipAnim(on){
+  save.skipAnim=Boolean(on);
+  storeSave();
+  syncSkipAnimUI();
+  if(save.skipAnim&&ceremonyActive)skipSingleCeremony();
+}
 let multiCards=[],multiNewSet=new Set(),multiPacks=0,multiKey='',multiRevealing=false,multiTimers=[],multiCanvasRaf=0,multiCeremonyActive=false;
 const PACK_MINI_SVG='<svg class="pile-ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 2.5h11l-.7 1.8.7 10.2a1.2 1.2 0 0 1-1.2 1.3H4.7a1.2 1.2 0 0 1-1.2-1.3l.7-10.2-.7-1.8Z" fill="currentColor" opacity=".18"/><path d="M4.2 3.2h9.6v11.6a1 1 0 0 1-1 1H5.2a1 1 0 0 1-1-1V3.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.2 5.6h9.6M9 7.8l.9 1.9 1.9.9-1.9.9L9 13.4l-.9-1.9-1.9-.9 1.9-.9Z" stroke="currentColor" stroke-width="1.2" fill="currentColor" stroke-linejoin="round"/></svg>';
 let lastPileTotal=null;
@@ -8782,8 +8840,86 @@ function syncCurrentPack(){
   if(pack3d.packKey!==save.currentPack){pack3d.packKey=save.currentPack;paintPackTextures();wakePack();}
   renderTray();
 }
-let swapping=false;
+let swapping=false,trayBlockClickUntil=0,trayScrollRaf=0;
+const trayShell=byId('trayShell'),trayPrev=byId('trayPrev'),trayNext=byId('trayNext');
+function updateTrayScrollState(){
+  trayScrollRaf=0;
+  if(!tray||!trayShell)return;
+  const hiddenWrap=trayWrap.hidden||trayWrap.classList.contains('tray-none');
+  const maxScroll=hiddenWrap?0:Math.max(0,tray.scrollWidth-tray.clientWidth);
+  const hasOverflow=maxScroll>2;
+  const canLeft=hasOverflow&&tray.scrollLeft>2;
+  const canRight=hasOverflow&&tray.scrollLeft<maxScroll-2;
+  trayShell.classList.toggle('has-overflow',hasOverflow);
+  trayShell.classList.toggle('can-left',canLeft);
+  trayShell.classList.toggle('can-right',canRight);
+  if(trayPrev){trayPrev.hidden=!hasOverflow;trayPrev.disabled=!canLeft;}
+  if(trayNext){trayNext.hidden=!hasOverflow;trayNext.disabled=!canRight;}
+}
+function scheduleTrayScrollState(){
+  if(trayScrollRaf)return;
+  trayScrollRaf=requestAnimationFrame(updateTrayScrollState);
+}
+function scrollTrayBy(dir){
+  if(!tray||tray.scrollWidth<=tray.clientWidth+2)return;
+  const step=Math.max(148,Math.round(tray.clientWidth*.72));
+  tray.scrollBy({left:dir*step,behavior:motion.matches?'auto':'smooth'});
+  sfx('tick');
+  scheduleTrayScrollState();
+}
+trayPrev?.addEventListener('click',()=>scrollTrayBy(-1));
+trayNext?.addEventListener('click',()=>scrollTrayBy(1));
+tray.addEventListener('scroll',scheduleTrayScrollState,{passive:true});
+trayShell?.addEventListener('wheel',event=>{
+  if(tray.scrollWidth<=tray.clientWidth+2)return;
+  const absY=Math.abs(event.deltaY),absX=Math.abs(event.deltaX);
+  if(!absY||absY<absX)return;
+  const unit=event.deltaMode===1?28:event.deltaMode===2?tray.clientWidth:1;
+  const before=tray.scrollLeft;
+  tray.scrollLeft+=event.deltaY*unit;
+  if(tray.scrollLeft!==before||absY>0){
+    event.preventDefault();
+    scheduleTrayScrollState();
+  }
+},{passive:false});
+{
+  let drag=null;
+  tray.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='mouse'||event.button!==0||swapping||opening||tray.scrollWidth<=tray.clientWidth+2)return;
+    drag={id:event.pointerId,x:event.clientX,left:tray.scrollLeft,moved:false};
+  });
+  window.addEventListener('pointermove',event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    const dx=event.clientX-drag.x;
+    if(!drag.moved){
+      if(Math.abs(dx)<6)return;
+      drag.moved=true;
+      tray.classList.add('dragging');
+    }
+    tray.scrollLeft=drag.left-dx;
+    scheduleTrayScrollState();
+  },{passive:true});
+  const endTrayDrag=event=>{
+    if(!drag||event.pointerId!==drag.id)return;
+    if(drag.moved){
+      trayBlockClickUntil=performance.now()+260;
+      tray.classList.remove('dragging');
+      scheduleTrayScrollState();
+    }
+    drag=null;
+  };
+  window.addEventListener('pointerup',endTrayDrag,{passive:true});
+  window.addEventListener('pointercancel',endTrayDrag,{passive:true});
+}
+if(typeof ResizeObserver==='function'){
+  const trayRo=new ResizeObserver(scheduleTrayScrollState);
+  trayRo.observe(tray);
+  if(trayWrap)trayRo.observe(trayWrap);
+}else{
+  addEventListener('resize',scheduleTrayScrollState);
+}
 tray.addEventListener('click',event=>{
+  if(performance.now()<trayBlockClickUntil){event.preventDefault();return;}
   const item=event.target.closest('[data-pack]');
   if(!item||swapping||opening||grip||progress>0)return;
   const key=item.dataset.pack,old=save.currentPack,trayCanvas=item.querySelector('canvas');
@@ -8819,6 +8955,7 @@ function updateDrawRow(){
   const single=byId('drawSingle'),many=byId('drawMany'),on=multiOn();
   byId('multiSwitch').setAttribute('aria-checked',String(on));
   byId('multiSwitchText').textContent=D('连抽','Multi');
+  syncSkipAnimUI();
   row.classList.toggle('off',!on);
   if(!on)return;
   single.disabled=!owned;
@@ -9090,6 +9227,10 @@ function showMulti(animate=false){
   renderMulti(animate);
 }
 byId('multiSwitch').addEventListener('click',()=>{if(opening)return;sfx('nav');setMulti(!multiOn());});
+for(const id of ['skipAnimToggle','resultSkipToggle']){
+  byId(id)?.addEventListener('click',()=>{if(opening)return;sfx('tick');setSkipAnim(!skipAnimOn());});
+}
+singleSkipBtn?.addEventListener('click',()=>{sfx('tick');skipSingleCeremony();});
 byId('drawSingle').addEventListener('click',()=>{if(screen!=='home'||opening)return;autoTear({detail:0});});
 byId('drawMany').addEventListener('click',drawMany);
 byId('multiAgain').addEventListener('click',drawMany);
@@ -9115,9 +9256,13 @@ byId('multiList').addEventListener('click',event=>{
   if(person){sfx('flip');renderPerson(person,'multi');}
 });
 document.addEventListener('keydown',event=>{
-  if(screen!=='multi'||dialog.open||!levelDialog.hidden)return;
-  if(multiRevealing&&(event.key===' '||event.key==='Enter'||event.key==='Escape')){
+  if(dialog.open||!levelDialog.hidden)return;
+  if(screen==='multi'&&multiRevealing&&(event.key===' '||event.key==='Enter'||event.key==='Escape')){
     event.preventDefault();sfx('tick');finishMultiReveal(multiCeremonyActive);
+    return;
+  }
+  if(screen==='result'&&ceremonyActive&&(event.key===' '||event.key==='Enter'||event.key==='Escape')){
+    event.preventDefault();sfx('tick');skipSingleCeremony();
   }
 });
 /* ---------- sharing: a card becomes a sealed code, and a picture that carries the same code ---------- */
@@ -10173,7 +10318,7 @@ for(const [locale,[title,...wishes]] of Object.entries({"en":["Investor","I want
     else words[wish]=wishes[i];
   });
 }
-if(I18N.en?.words)Object.assign(I18N.en.words,MEME_EN_WORDS);
+if(I18N.en?.words)Object.assign(I18N.en.words,MEME_EN_WORDS,{'跳过动画':'Skip Anim','单抽跳过动画':'Skip single-pull animation','跳过':'Skip','跳过当前动画':'Skip current animation','向左查看卡包':'Scroll packs left','向右查看卡包':'Scroll packs right'});
 /* ---------- 问卷与像素工坊状态机 ---------- */
 function cloudGroupError(error){
   const el=byId('grpError');if(el)el.textContent=error?.message||'修改未完成，草稿已保留';
@@ -10510,7 +10655,7 @@ function playGroupSummon(person,onDone){
   stopGroupSummon();
   if(!person){onDone?.();return;}
   const ov=byId('groupSummon');
-  if(!ov||motion.matches){
+  if(!ov||motion.matches||skipAnimOn()){
     sfx('reveal',person.tier);
     onDone?.();
     return;
