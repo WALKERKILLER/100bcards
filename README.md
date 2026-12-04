@@ -38,7 +38,7 @@
 
 </div>
 
-> **Edition & architecture note**: This repository ships our enhanced **multi-draw edition directly at the root route (`/`)** — no `/multi` subpath needed. The frontend has been modernized from a monolithic single HTML file into a **Vite 6 + TypeScript 5 + React 19 + Zustand + Vitest** modular codebase ([ADR-0005](docs/decisions/0005-vite-react-typescript-modular-architecture.md)), while compiling to a purely static `dist/` bundle (`base: './'`) that still runs 100% locally in the browser and is governed by [`repo-seed`](https://github.com/EricSanchezok/repo-seed) for upcoming **user accounts and cloud sync**.
+> **Edition & architecture note**: The enhanced multi-draw edition runs at `/` with a modular **Vite + TypeScript + React + Zustand** frontend ([ADR-0005](docs/decisions/0005-vite-react-typescript-modular-architecture.md)). The default `dist/` is standalone and static. Optional cloud builds add a single **Node.js/Hono + Better Auth + SQLite** backend for invitation-only accounts, cross-device saves, and live group cards ([self-hosting guide](docs/deployment.md)).
 
 ## Highlights
 
@@ -49,20 +49,20 @@
   - Consent-gated **20-question psychometric survey** (keeping all scoring dimensions, weights, and calibration rules strictly hidden from the UI) that generates unique stats, exclusive group talents, and balanced rarities.
   - **Pixel Avatar Studio**: turn a QQ avatar (or local image) into an animated pixel scene, or build a character from scratch with hairstyles, outfits, accessories, props, scenes, and skies — plus optional **Birthday**, **MBTI**, and **"Current Wish"** fields (omitting lifespan fields for friend cards).
   - **Anime-gacha Summon Ceremony**: upon finishing the survey, a fullscreen celestial summon animation with falling starlight, rarity color-shift, and light-blade reveal presents your interactive 3D card immediately (with replay and skip controls).
-  - **Role-gated Admin Console**: ordinary participants see a clean, distraction-free survey view; roster management (search, card preview, JSON pool export/import, removal, wipe, passphrase change) is isolated behind an admin passphrase gate ready to upgrade into server-backed account RBAC.
+  - **Self-service Cloud Cards**: signed-in players edit their own profile, individual answers, or pixel appearance. Explicit save automatically updates the shared pool without administrator review; private drafts remain separate. Stable card identity survives withdrawal/republishing, and cosmetic edits do not reroll stats. Standalone mode retains the local passphrase-gated roster console.
 - **Fast Fuzzy Binder Search**: Memory-cached normalized index with idle warmup, Unicode NFKD / full-width / Simplified–Traditional CJK normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, exact rarity filters (`N`/`R`/`SR`/`SSR`/`UR`), match highlighting, and IME composition guards.
 - **Balanced Rotating Market**: Restores the original 3-column 6-slot rotating shelf and 5-minute basic-pack cadence while shortening the shelf reset interval to **3 minutes**; `群友限定包` shares the exact same `gold`-tier shelf probability and level-milestone free-claim progression as `黄金名人包`.
-- **Offline Play & Save Portability**: Supports 17 UI languages and full JSON save export/import/reset (`localStorage` key `human-archive-pixel-2`), with full backward compatibility for existing saves.
+- **Local-first Saves**: Supports 17 UI languages and JSON save portability. Standalone progress uses `human-archive-pixel-2`; cloud mode preserves the original legacy copy and keeps guest/account partitions separately. Revision checks prevent silent replacement of divergent device progress and provide explicit recovery choices.
 
 ## Quick Start
 
-Requires Node.js >= 20 and `pnpm`.
+Requires Node.js >= 22.13.0 and the pnpm version pinned in `package.json`.
 
 ```bash
 git clone https://github.com/WALKERKILLER/100bcards.git
 cd 100bcards
 
-pnpm install
+pnpm install --frozen-lockfile
 
 # Start Vite dev server with HMR at http://127.0.0.1:8080/
 pnpm dev
@@ -72,7 +72,9 @@ pnpm build
 pnpm preview
 ```
 
-> **Local admin preview**: inside the Group Limited Pack page (`群友问卷`), click **管理员** in the top-right corner to unlock the roster management console. The default local preview passphrase is `100b-admin` (changeable in the admin console; will transition to server authentication once the account & cloud-sync milestone lands).
+For invitation registration and shared cards, follow [Self-hosted deployment](docs/deployment.md): build with `VITE_CLOUD_ENABLED=true`, configure auth/database settings, migrate, and issue the first invitation. Administrators can batch invitations in the interface or with a scoped API credential; [OpenAPI and generated types](docs/api/README.md) cover every backend operation. The default build keeps local gameplay available without a server.
+
+> **Standalone admin preview**: the local roster console uses the preview passphrase `100b-admin`, changeable in its settings. It grants no backend access. Cloud users manage their own card through a verified account.
 
 ## Directory Structure
 
@@ -86,12 +88,14 @@ pnpm preview
 │   ├── main.tsx                # React 19 bootstrap & modular CSS imports
 │   ├── App.tsx                 # App shell wiring Zustand & engine lifecycle
 │   ├── assets/fonts/           # Externalized Archive WOFF fonts
-│   ├── styles/                 # 5 domain-scoped CSS stylesheets
+│   ├── styles/                 # Domain styles, including account dialogs
 │   ├── components/             # React 19 shell & ceremony overlays
 │   ├── stores/                 # Zustand reactive store (cloud-sync seam)
+│   ├── sync/                   # Local-first account storage and HTTP/SSE synchronization
 │   ├── core/                   # Pure TypeScript rules + colocated Vitest unit tests (__tests__/)
 │   ├── data/                   # Code-split historical, i18n, and questionnaire datasets
 │   └── engine/                 # Imperative WebGL / Canvas / Web Audio runtime
+├── server/                     # Auth/API, SQLite migrations, publication, event delivery, tests
 ├── assets/                     # Repository preview media
 ├── questionnaire/              # Psychometric design reference for the Group Limited Pack
 ├── .agents/skills/             # Resident agent skills (repo-review, repo-decisions, repo-governance)
@@ -101,14 +105,14 @@ pnpm preview
 └── scripts/                    # repo-seed governance gates + verify-app.mjs
 ```
 
-See [docs/architecture.md](docs/architecture.md) for the full module map and planned cloud-sync seams.
+See [docs/architecture.md](docs/architecture.md) for the full module map and [docs/deployment.md](docs/deployment.md) for operating the optional backend.
 
 ## Governance & Agent Development
 
 This repository follows the [`repo-seed`](https://github.com/EricSanchezok/repo-seed) agent-native governance standard:
 
 - [AGENTS.md](AGENTS.md) (mirrored by [CLAUDE.md](CLAUDE.md)) is the authoritative instruction router for both human contributors and AI agents.
-- Durable architectural choices live in [docs/decisions/](docs/decisions/README.md) (MADR), and risk-boundary changes (such as upcoming accounts & cloud sync) start from an approved contract in [docs/specs/](docs/specs/README.md).
+- Durable architectural choices live in [docs/decisions/](docs/decisions/README.md) (MADR), and risk-boundary changes start from an approved contract in [docs/specs/](docs/specs/README.md).
 - Run the full verification pipeline before every commit:
 
 ```bash

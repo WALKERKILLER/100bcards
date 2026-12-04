@@ -31,7 +31,7 @@ Read the diff, the owning docs, the decision log, and enough surrounding code to
 1. **No leaked psychometric subtext in frontend UI.** Survey questions and options rendered to users must never expose scoring dimensions, point values, calibration/anti-cheat formulas, or rarity thresholds.
 2. **Static root-path bundle integrity.** `pnpm build` must emit a self-contained static bundle in `dist/` using `base: './'` (directly servable at `/` or any subpath with no `/multi` path assumptions) and zero leaked third-party runtime beacons.
 3. **Clean module seams & no undeclared runtime globals.** Pure logic belongs in `src/core/` with Vitest coverage; code-split data modules (`src/data/*.js`) must receive any runtime dependencies explicitly rather than relying on implicit outer scope or TDZ ordering.
-4. **Role boundary for Group Limited Pack administration.** Roster listing, deletion, clearing, and JSON import/export must stay behind the `isGroupAdmin()` / `verifyGroupAdminPass()` gate and remain absent from the default normal-user view.
+4. **Ownership boundary for Group Limited Pack.** Standalone roster administration stays behind `isGroupAdmin()` / `verifyGroupAdminPass()`. Cloud users edit/publish/withdraw only their own card through verified server sessions, with no review queue. Local passphrases never authorize cloud access; public projections exclude answers, email, QQ sources, and private scoring inputs.
 5. **Upstream provenance & license preservation.** Retain MIT attribution to `eric-thy/100bcards` and non-commercial original creator credit to `100bcards.com` (Shenhu Xiaode).
 
 ## Manual checks

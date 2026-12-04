@@ -90,7 +90,7 @@ export function computeGroupCardsPure(
       R[lose] -= 0.5;
     }
     const luckSeed = String(rec.avatar?.qq || rec.name || rec.uid);
-    R[5] = 0.75 * R[5] + 0.25 * (6.0 + 2.15 * hashNormal(luckSeed));
+    R[5] = 0.75 * R[5] + 0.25 * (6.0 + 2.15 * (rec.deterministic?.luck ?? hashNormal(luckSeed)));
     const q19 = clamp(ans[18] === undefined || ans[18] === null ? 1 : Number(ans[18]), 0, 3);
     const meanR = R.reduce((a, b) => a + b, 0) / 6;
     const compressed = q19 === 0 && meanR > 8.2;
@@ -127,7 +127,8 @@ export function computeGroupCardsPure(
       ps.push(p);
       attrs.push({ name: deps.attributeNames[d], score: stat, rank, scoreRank: rank, tier: aTier, z });
     }
-    const q20Flavor = 0.015 + ((strHash32(item.rec.name + ':' + item.q20) % 16) / 1000);
+    const q20Flavor = item.rec.deterministic?.flavor[item.q20] ??
+      0.015 + ((strHash32(item.rec.name + ':' + item.q20) % 16) / 1000);
     const rarityIndex = -(ps.reduce((sum, p) => sum + Math.log10(p), 0) / 6) + q20Flavor;
     return { ...item, attrs, rarityIndex };
   });
@@ -160,7 +161,7 @@ export function computeGroupCardsPure(
     const bestDim = item.attrs.reduce((bi, a, di) => (a.z > item.attrs[bi].z ? di : bi), 0);
     if (item.attrs[bestDim].z >= 0.95) {
       const pool = EXTRA_TALENT_BY_DIM[bestDim];
-      const abName = pool[item.rec.uid % pool.length];
+      const abName = pool[(item.rec.deterministic?.talent ?? item.rec.uid) % pool.length];
       const abIdx = deps.abilityIndexByName.get(abName);
       if (abIdx !== undefined) {
         const a = item.attrs[bestDim];

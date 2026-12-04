@@ -75,3 +75,4 @@ A decision starts `Proposed`. Once implemented, its status becomes `Accepted` an
 | [0003](0003-repo-review-instantiated-per-project.md) | repo-review is instantiated per project | Accepted | `process` |
 | [0004](0004-root-single-edition-and-group-pack.md) | Root single-edition routing and Group Limited Pack architecture | Accepted | `architecture` |
 | [0005](0005-vite-react-typescript-modular-architecture.md) | Adopt Vite + TypeScript + React 19 modular frontend architecture | Accepted | `architecture` |
+| [0006](0006-self-hosted-sqlite-and-revisioned-sync.md) | Prefer a self-hosted SQLite backend with revisioned synchronization | Accepted | `architecture` |

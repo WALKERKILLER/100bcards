@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM"], "types": ["node"], "jsx": "react-jsx" },
+  "include": ["server", "src/core", "src/data/group-questions.ts", "src/data/abilities.js"]
+}

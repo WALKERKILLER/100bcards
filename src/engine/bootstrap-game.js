@@ -1,5 +1,9 @@
 // Imperative WebGL 3D Pack, Canvas Pixel Portrait, Web Audio, FX, and Game Runtime
 // Imports pure typed domain modules from src/core/* and code-split datasets from src/data/*.
+import { BASE_ABILITIES, TRAITS } from '../data/abilities.js';
+import { cleanSave, emptyDraft, publicProjection, withdrawnGroupCard, QUESTIONNAIRE_VERSION } from '../core/cloud-contract';
+import { remapLegacyGroups } from '../core/legacy-cloud';
+import { TOTAL_POPULATION, ATTRIBUTE_NAMES, RARITY_THRESHOLDS, SCORE_A, SCORE_Q, TIER_X, groupScoringDeps } from '../core/group-scoring';
 import {
   NL_TOK, NL_HAN, NL_LOCAL, NL_EARLY, NAME_LATIN, NL_COMBO,
   nlCap, nlPinyin, nlPart, nlFamily, latinName, NAME_KEY,
@@ -37,17 +41,23 @@ import {
 let booted = false;
 let activeHooks = {};
 let snapshotEmitter = null;
+let enginePort = null;
 
 export function bootGame(hooks = {}) {
   activeHooks = hooks || {};
   if (booted) {
     snapshotEmitter?.();
+    activeHooks.onReady?.(enginePort);
     const t = setInterval(() => snapshotEmitter?.(), 1000);
     return () => clearInterval(t);
   }
   booted = true;
+const cloudMode=!!activeHooks.cloud?.getSnapshot().enabled;
+let cloudCards=new Map((activeHooks.initialPool?.cards||[]).map(p=>[p.id,{...p,x:p.x??Infinity}]));
+let deferredPool=null;
+let lastRenderedCloudQq=null;
 
-const TOTAL = 100_000_000_000;
+const TOTAL = TOTAL_POPULATION;
 const TOTAL_BIG = BigInt(TOTAL);
 const number = n => n.toLocaleString('zh-CN');
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -116,16 +126,15 @@ function weighted(items, rng){
   return items.at(-1)[1];
 }
 const RARITIES = [
-  {key:'N', threshold:TOTAL, label:'常见', rank:'常见分布', short:'普通'},
-  {key:'R', threshold:1_000_000_000, label:'稀有', rank:'前100分之一', short:'前百分之一'},
-  {key:'SR', threshold:10_000_000, label:'超稀有', rank:'前10000分之一', short:'前万分之一'},
-  {key:'SSR', threshold:100_000, label:'极稀有', rank:'前1000000分之一', short:'前百万分之一'},
-  {key:'UR', threshold:1_000, label:'至臻', rank:'前100000000分之一', short:'前亿分之一'},
+  {key:'N', threshold:RARITY_THRESHOLDS[0], label:'常见', rank:'常见分布', short:'普通'},
+  {key:'R', threshold:RARITY_THRESHOLDS[1], label:'稀有', rank:'前100分之一', short:'前百分之一'},
+  {key:'SR', threshold:RARITY_THRESHOLDS[2], label:'超稀有', rank:'前10000分之一', short:'前万分之一'},
+  {key:'SSR', threshold:RARITY_THRESHOLDS[3], label:'极稀有', rank:'前1000000分之一', short:'前百万分之一'},
+  {key:'UR', threshold:RARITY_THRESHOLDS[4], label:'至臻', rank:'前100000000分之一', short:'前亿分之一'},
 ];
 // Card score from X, the geometric mean of the card's ranks: six attributes, lifespan (when known) and every R-or-better talent.
 // Averaging in log space lets one outstanding rank make up for an ordinary one. Lower X is better.
-const SCORE_A=3415230401.7532887,SCORE_Q=0.632747328071192,SCORE_B=SCORE_A*SCORE_Q;
-const TIER_X=[Infinity,SCORE_A,SCORE_A*SCORE_Q**2,SCORE_A*SCORE_Q**4,SCORE_A*SCORE_Q**6];
+const SCORE_B=SCORE_A*SCORE_Q;
 const CARD_SCORE_THRESHOLDS=[0,100,120,140,160];
 const lifeRankCache=new Map();
 function lifeRank(months){
@@ -156,7 +165,7 @@ function lifespanTier(months){
   if(months===null)return 0;
   return [94,115,120,122].filter(years=>months>=years*12).length;
 }
-const ATTRIBUTES=['体质','智力','幸福','名气','相貌','运气'].map((name,i)=>{
+const ATTRIBUTES=ATTRIBUTE_NAMES.map((name,i)=>{
   const rng=randomFor(18769+i*821,0x6b55193d);
   let multiplier=2*Math.floor(rng()*(TOTAL/2))+1;
   if(multiplier%5===0)multiplier+=2;
@@ -220,148 +229,7 @@ function scoreForRank(rank){
   if(rank>=cutoff)return Math.floor((TOTAL-rank)/cutoff);
   return Math.floor(99+10*Math.log10(cutoff/rank)+1e-10);
 }
-const TRAITS = [
-  ['耐力','保持长时间活动，在疲劳下继续稳定工作的天赋。','跋涉、耕作、长跑'],
-  ['爆发力','在极短时间内发出力量、加速或起跳的天赋。','短跑、投掷、负重'],
-  ['身体协调','精确控制身体姿态、动作衔接与平衡的天赋。','攀爬、舞蹈、球类'],
-  ['反应速度','察觉变化并迅速作出动作的天赋。','躲闪、对抗、紧急操作'],
-  ['手眼协调','让双手精确跟随眼睛感知的位置与轨迹的天赋。','缝制、雕刻、精密装配'],
-  ['空间推理','在脑海里旋转物体、想象结构与相对位置的天赋。','营造、制图、机械设计'],
-  ['数量直觉','快速理解数量关系、规律和数量级的天赋。','估算、交易、数学'],
-  ['情景记忆','记住经历中的人物、地点和细节的天赋。','寻路、口述传承、学习'],
-  ['语言习得','分辨发音、掌握词汇与语言结构的天赋。','交涉、翻译、口头表达'],
-  ['音高辨识','区分和再现声音高低、音程与旋律的天赋。','歌唱、调律、作曲'],
-  ['节奏感','感知节拍与时间间隔，并稳定复现它们的天赋。','歌舞、合奏、协同劳动'],
-  ['图案辨识','从复杂细节里发现重复规律与微小差异的天赋。','辨踪、织造、资料分析'],
-  ['情绪感知','从语气、神情与动作中察觉情绪变化的天赋。','照护、调解、团队协作'],
-  ['创意联想','在不同经验之间建立新联系、想到新办法的天赋。','讲故事、发明、创作'],
-  ['嗅觉辨别','在混合气味中分辨细小差别的天赋。','料理、寻迹、调香'],
-  ['味觉辨别','对食物中的细微味道和变化特别敏感。','品鉴、酿造、调味'],
-  ['触觉分辨','用指尖辨认细微纹理与形状的天赋。','雕刻、纺织、修复'],
-  ['色彩辨别','分辨相近颜色、明暗和色温的天赋。','染色、绘画、材料辨识'],
-  ['方向感','感知身体方位并记住路线的天赋。','旅行、寻路、航行'],
-  ['专注力','持续投入同一项任务并抵御干扰的天赋。','抄写、测量、训练'],
-  ['手指灵活','快速精确地独立控制手指的天赋。','演奏、编织、装配'],
-  ['听觉定位','根据声响判断来源位置与距离的天赋。','辨踪、协作、表演'],
-  ['视觉搜索','从拥挤的视野中快速找出目标的天赋。','采集、质检、搜索'],
-  ['运动模仿','看过动作后迅速理解并复现的天赋。','舞蹈、体操、手工'],
-];
-const SKILLS = `-190000|10|0:厨艺:把不同食材、火候和调味组合成一道好菜/2:食物保存:控制温度、盐分、湿度或干燥过程，延长食物保存时间
--9000|12|6:发酵:调节原料、温度与时间，让酿造及其他发酵过程稳定进行/8:烘焙:调配原料并控制醒发、炉温与烘烤时间
--190000|10|13:植物辨识:根据外形、气味和生长环境辨认植物/14:追踪:从脚印、断枝和其他环境痕迹辨认行进路线/15:垂钓:选用钓点、饵料与合适的时机/18:野外寻水:根据地形、植被和天气判断水源位置/19:生火:根据材料与环境条件稳定获得并维持火种
--10000|11|21:耕作:依照土地、天气与季节安排种植和农事/22:灌溉:引水并按土壤与作物分配用水/23:畜牧:辨认牲畜状态，安排放牧、饲料和照料/24:园艺:培育、修剪并养护多种植物/27:动物训练:让动物逐渐适应指令和协作
--3000|13|29:制盐:选择卤水并控制蒸发结晶
--190000|10|30:制器:选择材料并把它加工成适合使用的工具/31:雕刻:根据木、石或骨等材料的质地刻出形体和纹样/34:皮革加工:把原皮加工成稳定柔韧、适于制作物品的材料/35:编织:用草、藤、绳线等材料编出稳固的器物或织面/38:缝纫:让布料或皮革精确拼合/39:染色:用媒染和染浴让颜色均匀持久
--12000|12|41:制陶:处理陶土、塑形并控制干燥和烧制/43:纺织:处理纤维并控制经纬密度、纹样和布面质感/44:刺绣:用针脚在材料表面表现纹样/45:纺纱:将纤维捻成粗细和张力均匀的线
--4500|14|48:金属加工:通过铸造、锻打或切削把金属制成可用部件/50:首饰制作:切磨、搭配并固定不同饰品材料/51:玻璃工艺:处理玻璃原料并控制熔化、成形和冷却
--1500|15|52:锻造:通过加热、锤打和冷却使金属成形
--200|13|55:造纸:制备纤维浆并抄成均匀的纸张/56:装裱:为纸本和织物作品整平、衬托和加固
-550|14|57:印刷:制备版面，控制上墨与转印效果
--190000|11|60:木工:量取尺寸并制作稳定的木质部件/62:造船:让船体具有足够的浮力、结构强度和稳定性/63:划船:根据水流和船体状态调整划桨与转向/64:野外搭建:用现有材料搭建能防风避雨的临时住处/65:辨路:结合地形和地标选择路线并保持方向/66:攀登:在陡峭地形中选择路线、抓点和落脚点/67:游泳:控制水中姿势、呼吸和体力分配
--7000|14|68:营造:依据用途、材料和受力条件搭建稳定结构/72:道路施工:处理路基、排水和路面材料
--3500|15|74:航海:结合风、水流和船舶状态控制航向/75:导航:借助位置观测和参照物确定方位与行程/76:驾驭:稳定控制早期车马或其他陆上役用交通工具/78:制图:把实地测量结果转换成清晰的地图
--190000|9|80:歌唱:稳定控制音准、音色和呼吸/81:舞蹈:编排并准确表现身体动作/82:讲故事:组织叙事节奏与细节，让听众跟上情节/84:打击乐:准确控制节奏、力度和音色/86:绘画:用线条、色彩和明暗描绘形体或组织画面/88:装饰设计:根据用途组织纹样、材料和配色
--4000|13|89:乐器演奏:用稳定的指法或气息控制音准、力度和音色/91:作曲:组织旋律、节奏和曲式/92:诗歌:用节奏、意象和结构表达情绪与思想/93:书法:用笔画、字形和章法组织文字/94:写作:把观察、见闻和复杂事项组织成清晰的文字/95:导演:统筹表演、空间和叙事的节奏/97:翻译:在不同语言之间准确传达含义与语气
--190000|10|98:照护:观察被照顾者的需求并提供持续帮助/99:护理:清洁、包扎并持续观察伤病变化/100:修补:判断损坏原因并选择合适的修复方式/101:教学:根据学习者表现调整讲解和练习/102:协商:协调不同人的利益并找到可接受的方案/103:纠纷调解:听取多方意见并化解矛盾/106:物资管理:在有限资源下安排存放、周转与分配
--6000|13|107:交易:判断需求、价值与时机，完成交换/108:仓储:按保质、周转与搬运条件安排库房/109:会计:记账、核对收支并识别数量差异
--3300|14|110:算术:熟练处理数量、比例与基本计算/111:几何:用图形与逻辑理解空间和形状关系/112:历法:辨认自然周期并组织成可使用的纪时规则/113:天文观测:持续记录天空变化并识别周期与异常/114:文献整理:归类、校勘并保存不同来源的记载/116:草药辨识:观察形态并区分相近的传统药用植物
-1500|15|118:实验设计:控制变量并设置可重复的对照/119:测量:用仪器或参照物估计尺寸、距离及其误差
-1800|15|120:机械维修:根据运转状况排查并修复机械故障/122:摄影:借助取景、光线和曝光表现画面/123:交通调度:协调交通工具、线路与运行时刻
-1870|16|125:电路维修:根据线路结构找出并修复电气故障/126:驾驶:在不同路况下稳定控制机动车辆/127:录音:安排拾音、增益和各音轨的平衡/128:剪辑:安排镜头、声音和片段的顺序及节奏
-1905|17|129:飞行:在各个飞行阶段稳定操控航空器/131:影像诊断:根据成像辨认身体结构与异常
-1945|16|132:编程:把任务和规则转化为可靠的程序/133:数据分析:清理数据并从数量关系中提炼结论/134:电子设计:设计和调试电子装置
-1990|13|136:建模:构建可用的三维结构、拓扑和材质/137:游戏设计:用规则、反馈与关卡组织互动体验
--190000|11|138:石器制作:选择并加工石料以形成合用的刃口|-1800
--3300|12|140:抄写:手工复制书籍或文书并保持文本准确|1910
--1700|15|142:帆船操控:依风向调整船帆及航向以保持船速
--1200|14|143:皮甲制作:拼接并加固护具使其贴合身体|1790
--900|14|144:弓术:掌握开弓、瞄准和稳定发力/145:摔跤:用重心变化与技术控制对手/187:武术:掌握攻防动作、步法与身体控制
-850|15|146:活字排版:把字模排成版面并校正错字和留白|1975
-1780|16|147:蒸汽机操作:调节压力和供汽使动力设备平稳工作|1970
-1850|15|148:新闻采访:核实线索并通过提问取得可用材料/149:平面设计:用版式、图形与文字清楚传达信息
-1890|15|150:电影表演:在镜头前维持连贯的动作、情绪和节奏/151:电影摄影:用镜头、光线和运动组织画面叙事
-1900|16|152:汽车维修:诊断车辆故障并检修机械与电子部件/153:供应链管理:协调供货、库存和运输以应对需求变化
-1920|16|154:广播主持:用声音和节奏组织现场节目/155:工业设计:在功能、结构与量产工艺之间取得平衡
-1930|16|156:飞行导航:用航图与仪表判断航向并规划飞行/157:运动训练:安排专项练习与恢复来提升竞技表现
-1863|14|160:足球:处理传接、跑位和射门中的时机
-1867|15|161:拳击:控制步法、距离和出拳节奏
-1891|14|158:篮球:运用跑位、控球和投篮协作得分/159:乒乓球:读取旋转和落点并组织回合
-1955|16|162:质量管理:追踪缺陷来源并改进生产流程/163:自动化:用传感器与控制系统稳定重复流程
-1965|16|164:软件架构:组织模块、接口和数据流以支持维护/165:计算机图形:用算法表现几何、材质和光照
-1975|15|166:芯片设计:组织电路结构并验证逻辑与时序/167:数字音频:处理、混合和修复数字声音
-1985|16|168:产品设计:验证用户需求并改进产品结构与体验/169:用户研究:通过访谈与测试理解用户的需求和行为
-1993|14|170:网页开发:实现网页界面、交互与浏览器兼容性/171:网络管理:配置网络并诊断连接和性能问题/172:数字绘画:用数字工具完成构图、色彩与笔触表达
-1995|15|173:信息安全:识别系统风险并制定防护措施/174:交互设计:安排界面反馈、流程和状态以支持操作/175:数字特效:把数字图像与实拍画面融合成连贯镜头
-2000|13|176:电子竞技:在竞技游戏中练习操作、判断和团队协作/177:短片制作:组织镜头、叙事与剪辑完成短片
-2005|15|178:网络运营:维护线上社群并根据反馈调整内容/179:数据可视化:将数据变成能准确传达信息的图表/180:移动开发:为手机实现流畅而可靠的应用
-2010|15|181:无人机操控:规划航线并在变化的环境中稳定飞行/182:云平台运维:管理云端服务的容量、监控和故障恢复/183:短视频创作:用短时长的视听表达讲清主题/184:直播主持:实时组织内容、回应观众并维持节奏
-2013|16|185:机器学习:选择数据与模型并检验预测质量/186:增强现实:把数字内容对齐到真实空间与画面`.trim().split('\n').flatMap(line=>{
-  const [since,minAge,entries,until]=line.split('|');
-  return entries.split('/').map(entry=>{
-    const [index,name,description]=entry.split(':');
-    return {seed:Number(index)+TRAITS.length,name,description:description+'。',since:Number(since),until:until?Number(until):Infinity,minAge:Number(minAge)*12};
-  });
-});
-const EXTRA_TRAITS=`握力:手部抓握与持续发力特别强
-平衡感:在窄处、斜坡和晃动中稳住身体
-耐寒:在寒冷中保持体温与灵活
-耐渴:长时间缺水仍能维持状态
-愈合力:伤口与劳损恢复得快
-夜视:在昏暗光线下看清细节
-敏锐听力:能听见极细微的声音
-投掷准度:扔出的东西落点精准
-弹跳力:起跳高度与距离出众
-水性:在水中自然放松，浮得稳游得快
-耐痛:能承受明显的疼痛而不失控
-消化力:什么都吃得下，吸收得好
-手稳:双手长时间保持稳定不抖
-晨间精力:一早醒来就精神饱满
-心算:不借工具就能快速算出结果
-逻辑推理:从已知条件一步步推出结论
-抽象思维:把具体事物归纳成一般规律
-类比能力:在不同事物间找到相似结构
-好奇心:对新事物总想弄个明白
-工作记忆:脑中同时处理多件事不乱
-长期记忆:多年前的事也记得清楚
-面孔记忆:见过一面的人就认得
-名字记忆:听过的名字很少忘记
-数字记忆:一串数字过目不忘
-时间感:不看时间也能估得很准
-估距:目测距离误差很小
-估重:掂一掂就知道有多重
-预判:提前猜到事情会怎么发展
-谋略:善于安排步骤、权衡得失
-规律学习:很快摸清一件事的门道
-语法感:一听就知道句子通不通
-口音模仿:能学像各地的口音
-词汇量:记得住并用得出大量词语
-想象力:脑中能浮现生动具体的画面
-审美力:一眼看出什么好看、什么别扭
-色彩记忆:记得住见过的颜色
-形状记忆:记得住物体的轮廓细节
-空间记忆:走过一遍的地方都记得布局
-音色辨别:分得清相似声音的细微差别
-和声感:听得出几个声音是否和谐
-耐心:能长时间等待和重复而不烦躁
-毅力:认定的事能坚持很久
-冷静:危急时刻依旧头脑清楚
-胆量:面对危险敢于上前
-乐观:困境中也看得到出路
-幽默感:能让周围的人笑出来
-同理心:设身处地体会他人的处境
-说服力:三言两语就让人改变主意
-口才:说话条理清楚、引人入胜
-领导力:众人愿意听从其安排
-合作性:与人配合默契
-感染力:情绪能带动身边的人
-自律:不用人管也能按计划行事
-好胜心:越有竞争越能发挥
-适应力:换了环境很快就能习惯
-抗压力:压力之下依然能正常发挥
-细心:很少遗漏细节
-条理性:做事有先后、有章法`.split('\n').map((line,i)=>{const [name,description]=line.split(':');return {seed:1000+i,name,description:description+'。'};});
-const ABILITIES = TRAITS.map(([name,description,examples],seed)=>({seed,name,description,examples}))
-  .concat(SKILLS,EXTRA_TRAITS)
+const ABILITIES = BASE_ABILITIES
   .map(ability=>{
     const rng=randomFor(7001+ability.seed*857,0xbb67ae85);
     let multiplier=2*Math.floor(rng()*(TOTAL/2))+1;
@@ -3136,9 +3004,14 @@ function loadPerson(key){
   if(isGroupId(id)){
     const gp=getGroupPersonById(id);
     if(gp)return gp;
+    return {...withdrawnGroupCard(id-GROUP_ID_BASE),name:'暂不可用的群友',x:Infinity,age};
   }
   const identity=identityOf(id);
   return snapshot(identity,clamp(age,0,identity.maxAge));
+}
+function pendingPerson(entry,key){
+  const p=entry?.projection;
+  return p?.isGroup&&p.id===Number(key.split(':')[0])?{...p,x:p.x??Infinity}:loadPerson(key);
 }
 
 const PHYSICAL_TRAITS=new Set(['耐力','爆发力','身体协调','反应速度','运动模仿']);
@@ -3156,7 +3029,7 @@ const historicalFame=new Map(HISTORICAL_FAME_ORDER.map((id,i)=>[
 historicalFame.set(BUFFETT_ID,937);
 const percentileOfRank=rank=>(TOTAL-rank)*100/TOTAL;
 const rankForPercentile=pct=>clamp(Math.round(TOTAL*(1-pct/100)),1,TOTAL);
-const tierForRank=rank=>RARITIES.findLastIndex(rarity=>rank<=rarity.threshold);
+const tierForRank=groupScoringDeps.tierForRank;
 function rankForScore(score){
   if(score<99)return rankForPercentile(score+.25);
   return Math.max(1,Math.floor(RARITIES[1].threshold*10**((99-score)/10)));
@@ -6187,11 +6060,18 @@ function getQQFallbackImg(url){
   if(!img){img=new Image();img.referrerPolicy='no-referrer';img.src=url;qqFallbackImgs.set(url,img);}
   return img;
 }
+let gameSaveReady=false,bootLocalCards=[];
 let _bootGroupRoster=[],groupComputedMap=new Map(),groupComputedSig='';
 function activeGroupRoster(){
-  return (typeof save!=='undefined'&&save&&Array.isArray(save.groupRoster))?save.groupRoster:_bootGroupRoster;
+  return gameSaveReady&&Array.isArray(save.groupRoster)?save.groupRoster:_bootGroupRoster;
 }
 function computeGroupCards(rosterOverride){
+  if(cloudMode&&!rosterOverride){
+    const all=new Map(computeGroupCards(activeGroupRoster()));
+    for(const p of (gameSaveReady?save.localGroupCards:bootLocalCards)||[])all.set(p.id,{...p,x:p.x??Infinity});
+    for(const [id,p] of cloudCards)all.set(id,p);
+    return all;
+  }
   const roster=rosterOverride||activeGroupRoster();
   const sig=groupRosterSig(roster);
   if(sig===groupComputedSig&&groupComputedMap.size===roster.length)return groupComputedMap;
@@ -6219,7 +6099,7 @@ function invalidateGroupCaches(){
   updateGroupEntryBadge();
 }
 function drawGroupPackPerson(){
-  const map=computeGroupCards(),all=[...map.values()];
+  const map=computeGroupCards(),all=[...(cloudMode?cloudCards:map).values()].filter(p=>!p.withdrawn);
   if(!all.length)return drawPerson();
   // 优先小幅提升尚未收录群友的权重，同时遵循稀有度加权分布
   const ownedSet=new Set(save.keys);
@@ -6231,14 +6111,14 @@ function drawGroupPackPerson(){
   return weighted(weightedPool,Math.random);
 }
 function updateGroupEntryBadge(){
-  const n=save.groupRoster?.length||0;
+  const n=groupCardCount();
   const badge=byId('groupEntryCount'),lbl=byId('groupEntryLabel');
   if(badge){badge.hidden=!n;badge.textContent=String(n);}
-  if(lbl)lbl.textContent=n?D('群友档案','Group Pool'):D('录入群友','Add Friend');
+  if(lbl)lbl.textContent=cloudMode?'我的群友卡':n?D('群友档案','Group Pool'):D('录入群友','Add Friend');
 }
 
 
-const STORE='human-archive-pixel-2';
+const STORE=activeHooks.storageKey||'human-archive-pixel-2';
 let storageIssue=false;
 function validKey(key){
   if(typeof key!=='string'||!/^\d{1,12}:\d{1,4}$/.test(key))return false;
@@ -6266,8 +6146,10 @@ function readUrPity(value,keys,gifted){
 function load(){
   const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[]};
   try{
-    const raw=JSON.parse(localStorage.getItem(STORE));
+    let raw=activeHooks.initialSave||JSON.parse(localStorage.getItem(STORE));
+    if(cloudMode&&raw)raw=remapLegacyGroups(raw);
     if(!raw)return fresh;
+    bootLocalCards=raw.localGroupCards||[];
     const groupRoster=Array.isArray(raw.groupRoster)?raw.groupRoster.filter(x=>x&&typeof x==='object'&&Number.isInteger(x.uid)&&typeof x.name==='string'&&Array.isArray(x.answers)&&x.answers.length===20).slice(0,500):[];
     _bootGroupRoster=groupRoster;
     const keys=Array.isArray(raw.keys)?[...new Set(raw.keys.filter(validKey))]:[];
@@ -6293,12 +6175,12 @@ function load(){
     const gifted=Array.isArray(raw.gifted)?raw.gifted.filter(key=>present.has(key)):[];
     const urPity=readUrPity(raw.urPity,keys,gifted);
     // a pre-drawn pack keeps all of its cards, so neither a reload nor a detour can redraw it
-    const readPending=p=>validPack(p?.cards)?{cards:p.cards.slice(0,1),queue:validDramaQueue(p.queue),name:typeof p.name==='string'?p.name.slice(0,20):undefined,wishId:p.wishId,pack:validPackKey(p.pack)?p.pack:'base:1',
-      rest:Array.isArray(p.rest)&&p.rest.length<10&&p.rest.every(c=>c&&validPack([c.key])&&Number.isInteger(c.tier))?p.rest.map(c=>({key:c.key,wishId:c.wishId,queue:validDramaQueue(c.queue),tier:c.tier})):undefined}:null;
+    const readPending=p=>validPack(p?.cards)?{cards:p.cards.slice(0,1),queue:validDramaQueue(p.queue),name:typeof p.name==='string'?p.name.slice(0,20):undefined,wishId:p.wishId,pack:validPackKey(p.pack)?p.pack:'base:1',projection:p.projection,
+      rest:Array.isArray(p.rest)&&p.rest.length<10&&p.rest.every(c=>c&&validPack([c.key])&&Number.isInteger(c.tier))?p.rest.map(c=>({key:c.key,wishId:c.wishId,queue:validDramaQueue(c.queue),tier:c.tier,projection:c.projection})):undefined}:null;
     let pending=readPending(raw.pending);
     const parked=Object.fromEntries(Object.entries(raw.parked&&typeof raw.parked==='object'?raw.parked:{}).filter(([k])=>validPackKey(k)).map(([k,p])=>[k,readPending(p)]).filter(([,p])=>p).slice(0,80));
     if(pending){
-      const person=availableWish(applyWish(loadPerson(pending.cards[0]),pending.wishId),new Set(wishHistory));
+      const person=availableWish(applyWish(pendingPerson(pending,pending.cards[0]),pending.wishId),new Set(wishHistory));
       pending.wishId=person.wishId;
       if(!pending.rest&&packCards(pending.pack)<=1)pending.rest=[];
       if(!packKind(pending.pack).famous&&dramaScore(person)<requiredDrama(drama)&&!pending.rest?.length){
@@ -6307,18 +6189,24 @@ function load(){
         pending=null;
       }
     }
-    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster};
+    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[]};
   }catch{
     storageIssue=true;
     return fresh;
   }
 }
 let save=load();
+gameSaveReady=true;
 const isNamesakeCard=key=>Object.hasOwn(save.nameOverrides,key);
 const loadCollectedPerson=key=>{const person=applyWish(loadPerson(key),save.cardWishes[key]),name=save.nameOverrides?.[key];return name?{...person,name}:person;};
 function storeSave(){
-  try{localStorage.setItem(STORE,JSON.stringify(save));storageIssue=false;}
+  try{if(!cloudMode)localStorage.setItem(STORE,JSON.stringify(save));activeHooks.onSave?.(captureCloudSave());storageIssue=false;}
   catch{storageIssue=true;}
+}
+function captureCloudSave(){
+  const local=new Map((save.localGroupCards||[]).map(p=>[p.id,p]));
+  for(const p of computeGroupCards(activeGroupRoster()).values())local.set(p.id,publicProjection(p));
+  return cleanSave({...save,localGroupCards:[...local.values()]});
 }
 const LEVEL_START=[40000,10000,400,20,1],LEVEL_FULL=BASE_CARD_WEIGHTS.slice(),LEVEL_REFERENCE=100,LEVEL_CELLS=10,LEVEL_CHARGE=[1,2,5,10,50];
 function originalLevelWeights(lv){
@@ -7241,7 +7129,7 @@ function keyTier(key){
   if(!tierOfKey.has(key))tierOfKey.set(key,loadCollectedPerson(key).tier);
   return tierOfKey.get(key);
 }
-const savedPending=()=>save.pending?applyWish(loadPerson(save.pending.cards[0]),save.pending.wishId):null;
+const savedPending=()=>save.pending?applyWish(pendingPerson(save.pending,save.pending.cards[0]),save.pending.wishId):null;
 let pending=savedPending(),revealQueue=[],revealTotal=1;
 let progress=0,tearFrame=0;
 const dragThreshold=6;
@@ -7592,7 +7480,9 @@ function drawFromPack(key,state=save.drama,lv=save.level.lv){
   const baseWeights=pityWeights(kind.weights),weights=urPityWeights(baseWeights,lv);
   const keepUR=weights!==baseWeights;
   if(kind.filter)return {person:availableWish(drawFiltered(kind,weights,lv,keepUR),new Set(save.wishHistory)),queue:state.queue.slice()};
-  const recentNames=new Set(save.keys.slice(-99).map(item=>identityOf(Number(item.split(':')[0])).name));
+  const recentNames=new Set(save.keys.slice(-99).map(item=>{
+    const id=Number(item.split(':')[0]);return isGroupId(id)?getGroupPersonById(id)?.name:identityOf(id).name;
+  }));
   if(!save.draws&&!save.keys.length){ // a new player's very first card is always an N
     for(let i=0;i<12;i++){const first=drawDramaticPack(state,save.wishHistory,[1,0,0,0,0],recentNames,new Set(),kind.groups);if(first.person.tier===0)return first;}
   }
@@ -7631,7 +7521,7 @@ function drawPackRest(first,queue,packKey){
       const who=availableWish(next.person,new Set(save.wishHistory));
       collectCard(who,next.queue);
       advancePackPity(progress,who.tier);
-      rest.push({key:personKey(who),wishId:who.wishId,queue:next.queue,tier:who.tier});
+      rest.push({key:personKey(who),wishId:who.wishId,queue:next.queue,tier:who.tier,...(cloudMode&&who.isGroup?{projection:publicProjection(who)}:{})});
     }
   }finally{Object.assign(save,keep);}
   return rest;
@@ -7726,7 +7616,7 @@ function namesake(name){
 // Asks for the name before the pack can be torn. Returns true while the pack is still waiting for it.
 function needsGroupRoster(){
   if(!packKind(save.currentPack).group)return false;
-  if(save.groupRoster?.length)return false;
+  if(groupCardCount())return false;
   openDialog('群友限定包',`<p class="gift-lead">群友卡池目前还是空的！</p><p>先完成 20 道群友限定档案问卷并定制形象，即可生成专属群友卡并加入卡池。</p><div class="share-actions"><button type="button" class="claim" data-goto-group>前往填写问卷</button></div>`);
   return true;
 }
@@ -7771,6 +7661,7 @@ function createPending(){
   let next=drawFromPack(save.currentPack);
   pending=next.person;
   save.pending={cards:[personKey(pending)],queue:next.queue,wishId:pending.wishId,pack:save.currentPack};
+  if(cloudMode&&pending.isGroup)save.pending.projection=publicProjection(pending);
   if(namePackKind()==='namesake')save.pending.name=pastName;
   save.pending.rest=drawPackRest(pending,next.queue,save.currentPack);
   storeSave();
@@ -7954,7 +7845,7 @@ function finishPack(){
   if(save.pending?.name&&packKey.split(':')[0]==='namesake'){(save.nameOverrides??={})[personKey(person)]=save.pending.name;person={...person,name:save.pending.name};pastName='';}
   save.draws++;trophyDay();
   collect(person,save.pending?.queue??save.drama.queue);
-  if(rest)for(const card of rest){const who=applyWish(loadPerson(card.key),card.wishId);collect(who,card.queue);revealQueue.push(who);}
+  if(rest)for(const card of rest){const who=applyWish(pendingPerson(card,card.key),card.wishId);collect(who,card.queue);revealQueue.push(who);}
   else for(let n=1;n<total;n++){const next=drawFromPack(packKey,save.drama,pityProgress.lv);const who=availableWish(next.person,new Set(save.wishHistory));collect(who,next.queue);revealQueue.push(who);}
   revealTotal=total;
   if(save.packs[packKey]){save.packs[packKey]--;if(!save.packs[packKey]){delete save.packs[packKey];save.currentPack=ownedPacks()[0]??'base:1';}}
@@ -8649,7 +8540,8 @@ function marketState(now=Date.now()){
 
 const goldTaken=m=>save.level.lv<goldNeed(m);
 const groupTaken=m=>save.level.lv<groupNeed(m);
-const groupCardCount=()=>save.groupRoster?.length||0;
+function groupCardCount(){return cloudMode?[...cloudCards.values()].filter(p=>!p.withdrawn).length:save.groupRoster?.length||0;}
+function groupPoolNote(){return cloudMode&&activeHooks.cloud.getSnapshot().poolStale?' · 缓存卡池':'';}
 
 function updateMarketDot(){
   const m=marketState(),free=(goldTaken(m)?0:1)+(groupTaken(m)?0:1)+(baseLeft(m)?0:1)+m.offers.length-m.claimed.length,button=byId('marketButton');
@@ -8683,7 +8575,7 @@ function renderMarket(state=marketState()){
   const gold=goldTaken(state),grp=groupTaken(state),gCount=groupCardCount(),free=byId('marketFree'),grid=byId('marketGrid');
   free.querySelectorAll('canvas').forEach(unmountMiniPack);
   grid.querySelectorAll('canvas').forEach(unmountMiniPack);
-  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取</p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
+  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
   const freeCanvases=free.querySelectorAll('canvas');
   if(freeCanvases[0])mountMiniPack(freeCanvases[0],MARKET_FREE,.4,-.05);
   if(freeCanvases[1])mountMiniPack(freeCanvases[1],MARKET_GROUP_FREE,.8,.05);
@@ -10233,6 +10125,110 @@ for(const [locale,[title,...wishes]] of Object.entries({"en":["Investor","I want
   });
 }
 /* ---------- 问卷与像素工坊状态机 ---------- */
+function cloudGroupError(error){
+  const el=byId('grpError');if(el)el.textContent=error?.message||'修改未完成，草稿已保留';
+}
+function currentGroupDraft(){
+  return {questionnaireVersion:QUESTIONNAIRE_VERSION,name:grpState.name,role:grpState.role,wish:grpState.wish,
+    birthday:grpState.birthday,mbti:grpState.mbti,answers:grpState.answers.slice(),
+    avatar:{...grpState.avatar},consent:grpState.agreed};
+}
+function stageCloudGroup(){
+  if(!cloudMode||!activeHooks.cloud.getSnapshot().editor)return;
+  try{activeHooks.cloud.stageDraft(currentGroupDraft());}catch(e){cloudGroupError(e);}
+}
+function beginCloudGroup(section){
+  try{
+    activeHooks.cloud.edit();
+    const snap=activeHooks.cloud.getSnapshot();
+    const draft=snap.draft||emptyDraft();
+    initGroupQuizSession();
+    const avatar={...draft.avatar};
+    if(!snap.own?.source&&snap.user?.qq&&!avatar.pxGrid){avatar.mode='qq';}
+    Object.assign(grpState,{name:draft.name,role:draft.role,wish:draft.wish,birthday:draft.birthday,
+      mbti:draft.mbti,avatar,answers:draft.answers.slice(),agreed:draft.consent||grpState.agreed,qqAutoLoaded:false});
+    grpState.step=section==='answers'?'questions':section==='new'?'quiz':'profile';
+    grpState.singleQuestion=false;renderGroupView();
+  }catch(e){cloudGroupError(e);}
+}
+function renderCloudGroupIntro(body){
+  const state=activeHooks.cloud.getSnapshot(),own=state.own;
+  const poolBar=`<div class="grp-user-pool-bar">
+    <div class="grp-user-pool-meta">
+      <span class="grp-user-pool-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg></span>
+      <div><strong>群友限定包 · 包内 ${groupCardCount()} 张<span data-cloud-pool-note>${groupPoolNote()}</span></strong><small>${groupCardCount()?'与黄金名人包同概率刷新':'还没有群友入池，来当第一个吧'}</small></div>
+    </div>
+    <button type="button" class="grp-user-pool-btn" data-grp-action="play">前往市场</button>
+  </div>`;
+  if(!state.user||state.owner!==state.user.id){
+    body.innerHTML=`<div class="grp-card"><h2 id="groupViewTitle">我的群友卡</h2>
+      <p class="grp-sub">登录并开启云存档后即可创建专属群友卡，后续随时可改题或重捏形象。</p>
+      <div class="grp-cta-row" style="margin-top:16px">
+        <button type="button" class="draw-btn multi" data-cloud-group="login">
+          <span class="draw-sheen" aria-hidden="true"></span>
+          <span class="draw-btn-main"><svg class="draw-btn-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg><b>登录 / 云存档</b></span>
+          <span class="draw-cost"><span>开启后即可创建</span></span>
+        </button>
+      </div>
+      <p id="grpError" class="grp-error-msg" role="status"></p>
+      ${poolBar}</div>`;return;
+  }
+  body.innerHTML=`<div class="grp-card"><h2 id="groupViewTitle">我的群友卡</h2>
+    <p class="grp-sub">${own?.published?'已加入卡池，保存修改后所有人都会看到最新卡面。':own?'卡片暂未公开，编辑完随时发布。':'答完 20 道趣味选择题，生成你的专属像素档案。'}</p>
+    ${own?.card&&!own.card.withdrawn?'<div id="grpShowcaseMount"></div>':''}
+    ${!own?.source?`<div class="grp-consent-box"><p><b>说明</b></p><p>卡片仅供娱乐。问卷答案仅自己可见；发布后会向其他玩家展示昵称、选填资料和像素形象。</p><p>QQ 号只在本机拉取头像，不上传到卡池，随时可修改或撤回卡片。</p></div><label class="grp-check"><input type="checkbox" id="grpConsentCheck" ${grpState.agreed?'checked':''}><span>我已知晓并同意公开卡面资料</span></label>`:''}
+    <div class="grp-showcase-tools">
+      <button type="button" class="grp-mini-btn primary-mini" data-cloud-group="${own?'profile':'new'}">${own?'修改资料 / 形象':'开始创建卡片'}</button>
+      ${own?'<button type="button" class="grp-mini-btn" data-cloud-group="answers">调整问卷答案</button><button type="button" class="grp-mini-btn" data-cloud-group="retake">重填问卷</button>':''}
+      ${own?.published?`<button type="button" class="grp-mini-btn" data-cloud-group="replay">重播召唤</button><button type="button" class="grp-mini-btn danger-mini${grpState.clearArmed?' armed':''}" data-cloud-group="withdraw">${grpState.clearArmed?'再次点击确认撤回':'撤回卡片'}</button>`:''}
+    </div>
+    ${state.draft?'<div class="cloud-notice"><p>你有未发布的修改草稿。</p><button type="button" class="grp-mini-btn" data-cloud-group="discard">放弃草稿</button></div>':''}
+    ${state.draftConflict?'<div class="cloud-conflict"><h3>另一设备修改了草稿</h3><p>本机改动已保留，先选一份再继续。</p><div class="cloud-actions"><button type="button" class="cloud-btn-primary" data-cloud-group="compare">对比草稿</button><button type="button" class="cloud-btn-secondary" data-cloud-group="export">导出本机草稿</button></div></div>':''}
+    <p id="grpError" class="grp-error-msg" role="status">${safe(state.message)}</p>
+    ${poolBar}</div>`;
+  if(own?.card&&!own.card.withdrawn){
+    const published=cloudCards.get(GROUP_ID_BASE+own.uid)||own.card;
+    mountGroupShowcaseCard(byId('grpShowcaseMount'),{...published,x:published.x??Infinity},false);
+  }
+}
+async function cloudGroupAction(action){
+  try{
+    if(action==='login'){window.dispatchEvent(new Event('100bcards-account'));return;}
+    if(['new','profile','answers','retake'].includes(action)){
+      if(!activeHooks.cloud.getSnapshot().own?.source&&!grpState.agreed)throw new Error('请先阅读并勾选云端处理和卡面公开授权');
+      beginCloudGroup(action==='retake'?'answers':action);
+      if(action==='retake'){grpState.answers.fill(null);stageCloudGroup();grpState.step='quiz';grpState.qIndex=0;renderGroupView();}
+      return;
+    }
+    if(action==='questions'){grpState.step='questions';renderGroupView();return;}
+    if(action==='profile-next'){grpState.step='profile';renderGroupView();return;}
+    if(action==='leave'){stageCloudGroup();activeHooks.cloud.endEdit();grpState.step='intro';renderGroupView();return;}
+    if(action==='export'){activeHooks.cloud.exportData('draft');return;}
+    if(action==='compare'){grpState.remoteDraft=await activeHooks.cloud.compareDraft();grpState.step='draft-compare';renderGroupView();return;}
+    if(action==='keep-local'||action==='keep-cloud'){await activeHooks.cloud.chooseDraft(action==='keep-local');beginCloudGroup('profile');return;}
+    if(action==='discard'){await activeHooks.cloud.discardDraft();grpState.step='intro';renderGroupView();return;}
+    if(action==='withdraw'){
+      if(!grpState.clearArmed){grpState.clearArmed=true;renderGroupView();const e=byId('grpError');if(e)e.textContent='再次点击确认撤回，卡片将停止公开（之后仍可重新发布）';return;}
+      await activeHooks.cloud.withdraw();grpState.clearArmed=false;renderGroupView();return;
+    }
+    if(action==='replay'){
+      const p=activeHooks.cloud.getSnapshot().own?.card;if(p)playGroupSummon({...p,x:p.x??Infinity},()=>renderGroupView());return;
+    }
+    if(action==='preview'){
+      stageCloudGroup();
+      const result=await activeHooks.cloud.previewDraft();
+      grpState.privatePreview={...result.card,x:result.card.x??Infinity};grpState.step='cloud-preview';renderGroupView();return;
+    }
+    if(action==='publish'){
+      stageCloudGroup();
+      const first=!activeHooks.cloud.getSnapshot().own?.published;
+      const btn=byId('grpSubmitBtn');if(btn)btn.disabled=true;
+      const own=await activeHooks.cloud.publishDraft();
+      grpState.step='intro';
+      if(first)playGroupSummon({...own.card,x:own.card.x??Infinity},()=>renderGroupView());else renderGroupView();
+    }
+  }catch(e){cloudGroupError(e);const btn=byId('grpSubmitBtn');if(btn)btn.disabled=false;}
+}
 const grpState={
   step:'intro', // 'intro' | 'quiz' | 'profile' | 'done' | 'admin' | 'preview'
   agreed:false,
@@ -10265,6 +10261,7 @@ function initGroupQuizSession(){
 }
 function renderGroupTopBar(){
   const box=byId('groupTopRight');if(!box)return;
+  if(cloudMode){box.innerHTML='<span class="grp-title-badge">✦ 我的群友卡</span>';return;}
   const admin=isGroupAdmin();
   if(admin){
     const onAdmin=grpState.step==='admin'||grpState.step==='preview';
@@ -10344,6 +10341,32 @@ function pixelizeImageToGrid(img){
   }
   return grid;
 }
+function loadBoundCloudQQAvatar(){
+  const user=activeHooks.cloud?.getSnapshot().user;
+  if(!user?.qqAvatarUrl){
+    grpState.qqStatus='尚未绑定 QQ，请先在「云存档」中生成凭证并在群内完成绑定';grpState.qqStatusKind='err';
+    updateQQStatusDom();return;
+  }
+  grpState.qqAutoLoaded=true;
+  grpState.qqStatus='正在加载绑定 QQ 头像并像素化…';grpState.qqStatusKind='';
+  updateQQStatusDom();
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      grpState.avatar.pxGrid=pixelizeImageToGrid(img);
+      grpState.qqStatus='已自动生成绑定 QQ 像素形象';grpState.qqStatusKind='ok';
+    }catch{
+      grpState.qqStatus='头像像素化失败，可使用本地传图或自己捏脸';grpState.qqStatusKind='err';
+    }
+    updateQQStatusDom();
+    paintGroupPreview();
+  };
+  img.onerror=()=>{
+    grpState.qqStatus='暂时无法拉取绑定 QQ 头像，可稍后重试或使用本地传图';grpState.qqStatusKind='err';
+    updateQQStatusDom();
+  };
+  img.src=user.qqAvatarUrl;
+}
 function loadQQAvatarPixel(qq){
   const clean=String(qq||'').replace(/\D/g,'');
   if(!/^\d{5,12}$/.test(clean)){
@@ -10403,6 +10426,7 @@ function paintGroupPreview(){
   const mock={id:GROUP_ID_BASE+999999,age:240,isGroup:true,name:grpState.name||'未命名群友',avatar:{...grpState.avatar}};
   portraitCache.delete(`${mock.id}:${mock.age}`);
   portrait(canvas,mock);
+  if(cloudMode)queueMicrotask(stageCloudGroup);
   const nameEl=byId('grpPreviewName'),subEl=byId('grpPreviewSub');
   if(nameEl)nameEl.textContent=grpState.name.trim()||'群友预览';
   if(subEl)subEl.textContent=[grpState.mbti,grpState.birthday].filter(Boolean).join(' · ')||'群友限定';
@@ -10564,6 +10588,7 @@ function mountGroupShowcaseCard(container,person,animateEnter=false){
 }
 
 function submitGroupMember(){
+  if(cloudMode){void cloudGroupAction('publish');return;}
   const err=byId('grpError');
   const name=grpState.name.trim();
   if(!name){if(err)err.textContent='请先填写你的群昵称';byId('grpNameInput')?.focus();return;}
@@ -10596,6 +10621,21 @@ function submitGroupMember(){
 function renderGroupView(){
   const body=byId('groupBody');if(!body)return;
   renderGroupTopBar();
+  if(cloudMode&&grpState.step==='intro'){renderCloudGroupIntro(body);return;}
+  if(cloudMode&&grpState.step==='draft-compare'){
+    const local=activeHooks.cloud.getSnapshot().draft||emptyDraft(),remote=grpState.remoteDraft?.draft||emptyDraft();
+    const profile=[['name','昵称'],['role','头衔'],['wish','愿望'],['birthday','生日'],['mbti','MBTI']].filter(([k])=>local[k]!==remote[k]).map(([k,label])=>`<div class="cloud-diff-card"><b>${label}</b><div class="cloud-diff-cols"><div class="cloud-diff-side"><span>本机</span>${safe(local[k]||'未填写')}</div><div class="cloud-diff-side"><span>云端</span>${safe(remote[k]||'未填写')}</div></div></div>`).join('');
+    const answers=GROUP_QUESTIONS.map((q,i)=>local.answers[i]===remote.answers[i]?'':`<div class="cloud-diff-card"><b>${String(i+1).padStart(2,'0')}. ${safe(q.text)}</b><div class="cloud-diff-cols"><div class="cloud-diff-side"><span>本机</span>${safe(q.opts.find(o=>o.v===local.answers[i])?.t||'未作答')}</div><div class="cloud-diff-side"><span>云端</span>${safe(q.opts.find(o=>o.v===remote.answers[i])?.t||'未作答')}</div></div></div>`).join('');
+    const avatarDiff=JSON.stringify(local.avatar)!==JSON.stringify(remote.avatar)?'<div class="cloud-diff-card"><b>像素形象</b><p class="cloud-hint">本机与云端的形象设置不同。</p></div>':'';
+    body.innerHTML=`<div class="grp-card"><h2 id="groupViewTitle">对比草稿</h2><p class="grp-sub">选一份继续编辑，不会立即改动公开卡面。</p><div class="cloud-diff-list">${profile}${answers}${avatarDiff}</div><div class="grp-showcase-tools"><button type="button" class="grp-mini-btn primary-mini" data-cloud-group="keep-local">保留本机修改</button><button type="button" class="grp-mini-btn" data-cloud-group="keep-cloud">采用云端草稿</button><button type="button" class="grp-mini-btn" data-cloud-group="export">导出本机草稿</button></div><p id="grpError" class="grp-error-msg" role="status"></p></div>`;return;
+  }
+  if(cloudMode&&grpState.step==='cloud-preview'){
+    body.innerHTML='<div class="grp-card"><h2 id="groupViewTitle">卡面预览</h2><p class="grp-sub">仅自己可见，点击保存后更新到卡池。</p><div id="grpShowcaseMount"></div><div class="grp-showcase-tools"><button type="button" class="grp-mini-btn" data-cloud-group="profile-next">返回编辑</button><button type="button" class="grp-mini-btn primary-mini" id="grpSubmitBtn">保存并更新卡片</button></div><p id="grpError" class="grp-error-msg" role="status"></p></div>';
+    mountGroupShowcaseCard(byId('grpShowcaseMount'),grpState.privatePreview,false);return;
+  }
+  if(cloudMode&&grpState.step==='questions'){
+    body.innerHTML=`<div class="grp-card"><h2 id="groupViewTitle">调整问卷答案</h2><p class="grp-sub">点选任意一题重答，其他题目保持不变。</p><div class="cloud-question-list">${GROUP_QUESTIONS.map((q,i)=>`<button type="button" class="cloud-q-item" data-cloud-question="${i}"><span class="cloud-q-num">${String(i+1).padStart(2,'0')}</span><span class="cloud-q-body"><b>${safe(q.text)}</b><small>${safe(q.opts.find(o=>o.v===grpState.answers[i])?.t||'尚未作答')}</small></span></button>`).join('')}</div><div class="grp-showcase-tools"><button type="button" class="grp-mini-btn primary-mini" data-cloud-group="profile-next">查看卡面与保存</button><button type="button" class="grp-mini-btn" data-cloud-group="leave">保存草稿并返回</button></div><p id="grpError" class="grp-error-msg" role="status"></p></div>`;return;
+  }
   const roster=save.groupRoster||[];
   const ownedGrp=save.packs['group:1']??0;
 
@@ -10716,7 +10756,7 @@ function renderGroupView(){
     const isQQ=a.mode==='qq';
     body.innerHTML=`<div class="grp-card">
       <h2 id="groupViewTitle">定制你的群友档案</h2>
-      <p class="grp-sub">20 道问卷已完成！挑一个专属像素形象，再留下你的愿望与档案信息，即可开启召唤仪式查看你的卡片。</p>
+      <p class="grp-sub">${cloudMode?'调整你的档案与像素形象。草稿保持私密，保存后自动更新卡池。':'20 道问卷已完成！挑一个专属像素形象，再留下你的愿望与档案信息，即可开启召唤仪式查看你的卡片。'}</p>
       <div class="grp-preview-wrap" style="margin-top:14px">
         <canvas class="grp-preview-canvas" id="grpPreviewCanvas" width="84" height="44"></canvas>
         <div class="grp-preview-cap"><strong id="grpPreviewName">${safe(grpState.name||'群友预览')}</strong><small id="grpPreviewSub">${safe([grpState.mbti,grpState.birthday].filter(Boolean).join(' · ')||'群友限定')}</small></div>
@@ -10737,7 +10777,42 @@ function renderGroupView(){
           <button type="button" data-grp-mode="qq" aria-pressed="${isQQ}">QQ 头像像素化</button>
           <button type="button" data-grp-mode="custom" aria-pressed="${!isQQ}">自己捏脸</button>
         </div>
-        ${isQQ?`
+        ${isQQ?(cloudMode?(()=>{
+          const boundUser=activeHooks.cloud.getSnapshot().user;
+          return `<div class="grp-studio">
+            ${boundUser?.qq?`
+              <div class="grp-bound-qq">
+                <div class="grp-bound-qq-info">
+                  <img class="grp-bound-qq-avatar" src="${safe(boundUser.qqAvatarUrl||'')}" alt="">
+                  <div><strong>已绑定 QQ ${safe(boundUser.qq)}</strong><small>自动使用该 QQ 头像生成像素形象</small></div>
+                </div>
+                <div class="grp-bound-qq-actions">
+                  <button type="button" class="grp-mini-btn primary-mini" id="grpCloudQQFetch">刷新 QQ 头像</button>
+                  <button type="button" class="grp-mini-btn" id="grpLocalImgBtn">本地传图</button>
+                </div>
+              </div>
+              <div class="grp-qq-status${grpState.qqStatusKind?' '+grpState.qqStatusKind:''}" id="grpQQStatus">
+                <span>${safe(grpState.qqStatus||(a.pxGrid?'已加载像素形象':'准备加载绑定 QQ 头像…'))}</span>
+              </div>
+            `:`
+              <div class="grp-bound-qq">
+                <div class="grp-bound-qq-info">
+                  <div><strong>尚未绑定 QQ</strong><small>需先在「云存档」生成凭证并在群内完成绑定</small></div>
+                </div>
+                <div class="grp-bound-qq-actions">
+                  <button type="button" class="grp-mini-btn primary-mini" data-cloud-group="login">前往绑定 QQ</button>
+                  <button type="button" class="grp-mini-btn" id="grpLocalImgBtn">本地传图</button>
+                </div>
+              </div>
+              <div class="grp-qq-status${grpState.qqStatusKind?' '+grpState.qqStatusKind:''}" id="grpQQStatus">
+                <span>${safe(grpState.qqStatus||'也可先使用本地传图或切换「自己捏脸」')}</span>
+              </div>
+            `}
+            <input type="file" id="grpLocalImgFile" accept="image/*" hidden>
+            <div class="grp-studio-row"><small>像素背景场景</small><div class="grp-chips">${STUDIO_SCENES.map(([k,l])=>`<button type="button" class="grp-chip" data-st-scene="${k}" aria-pressed="${a.scene===k}">${l}</button>`).join('')}</div></div>
+            <div class="grp-studio-row"><small>天色光影</small><div class="grp-chips">${STUDIO_SKIES.map(([k,l])=>`<button type="button" class="grp-chip" data-st-sky="${k}" aria-pressed="${a.sky===k}">${l}</button>`).join('')}</div></div>
+          </div>`;
+        })():`
           <div class="grp-studio">
             <div class="grp-qq-row">
               <input class="grp-input" id="grpQQInput" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="输入 QQ 号自动生成像素形象" value="${safe(a.qq)}">
@@ -10751,7 +10826,7 @@ function renderGroupView(){
             <div class="grp-studio-row"><small>像素背景场景</small><div class="grp-chips">${STUDIO_SCENES.map(([k,l])=>`<button type="button" class="grp-chip" data-st-scene="${k}" aria-pressed="${a.scene===k}">${l}</button>`).join('')}</div></div>
             <div class="grp-studio-row"><small>天色光影</small><div class="grp-chips">${STUDIO_SKIES.map(([k,l])=>`<button type="button" class="grp-chip" data-st-sky="${k}" aria-pressed="${a.sky===k}">${l}</button>`).join('')}</div></div>
           </div>
-        `:`
+        `):`
           <div class="grp-studio">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
               <div class="grp-chips">
@@ -10788,12 +10863,19 @@ function renderGroupView(){
         <button type="button" class="draw-btn" id="grpBackQuizBtn"><span class="draw-btn-main"><b>回看问卷</b></span></button>
         <button type="button" class="draw-btn multi" id="grpSubmitBtn">
           <span class="draw-sheen" aria-hidden="true"></span>
-          <span class="draw-btn-main"><svg class="draw-btn-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg><b>召唤并加入卡池</b></span>
+          <span class="draw-btn-main"><svg class="draw-btn-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg><b>${cloudMode?'保存并更新卡片':'召唤并加入卡池'}</b></span>
         </button>
       </div>
+      ${cloudMode?'<div class="grp-showcase-tools"><button type="button" class="grp-mini-btn" data-cloud-group="preview">预览卡面</button><button type="button" class="grp-mini-btn" data-cloud-group="leave">保存草稿并返回</button></div>':''}
       <p class="grp-error-msg" id="grpError" role="status"></p>
     </div>`;
     paintGroupPreview();
+    if(cloudMode){
+      lastRenderedCloudQq=activeHooks.cloud.getSnapshot().user?.qqAvatarUrl??null;
+      if(isQQ&&activeHooks.cloud.getSnapshot().user?.qq&&!a.pxGrid&&!grpState.qqAutoLoaded){
+        loadBoundCloudQQAvatar();
+      }
+    }
     return;
   }
 
@@ -10870,6 +10952,7 @@ function importGroupRosterText(text){
 byId('groupEntryButton').addEventListener('click',()=>{if(opening||chestBusy)return;sfx('nav');openGroupView('intro');});
 byId('groupBack').addEventListener('click',()=>{
   stopGroupSummon();sfx('nav');
+  if(cloudMode&&activeHooks.cloud.getSnapshot().editor){stageCloudGroup();activeHooks.cloud.endEdit();grpState.step='intro';renderGroupView();return;}
   if(grpState.step==='preview'&&isGroupAdmin()){grpState.step='admin';renderGroupView();return;}
   prepareNext();
 });
@@ -10928,6 +11011,11 @@ byId('groupBody').addEventListener('input',event=>{
 });
 byId('groupBody').addEventListener('click',event=>{
   const t=event.target;
+  if(cloudMode){
+    const action=t.closest('[data-cloud-group]');if(action){void cloudGroupAction(action.dataset.cloudGroup);return;}
+    const question=t.closest('[data-cloud-question]');if(question){grpState.qIndex=Number(question.dataset.cloudQuestion);grpState.singleQuestion=true;grpState.step='quiz';renderGroupView();return;}
+    if(t.closest('#grpBackQuizBtn')||grpState.singleQuestion&&t.closest('#grpNextBtn,#grpPrevBtn')){grpState.step='questions';grpState.singleQuestion=false;renderGroupView();return;}
+  }
   // 召唤展示卡内部的天赋/六维雷达交互
   if(t.closest('#grpShowcaseCard')){
     if(t.closest('[data-more-tags]')){allTags();return;}
@@ -10953,6 +11041,7 @@ byId('groupBody').addEventListener('click',event=>{
     const curQ=grpState.qIndex;
     setTimeout(()=>{
       if(screen!=='group'||grpState.step!=='quiz'||grpState.qIndex!==curQ)return;
+      if(cloudMode&&grpState.singleQuestion){grpState.singleQuestion=false;grpState.step='questions';renderGroupView();return;}
       if(curQ<19){grpState.qIndex++;renderGroupView();}
       else{grpState.step='profile';renderGroupView();}
     },210);
@@ -10974,7 +11063,8 @@ byId('groupBody').addEventListener('click',event=>{
   if(t.closest('#grpBackQuizBtn')){sfx('tick');grpState.step='quiz';grpState.qIndex=19;renderGroupView();return;}
   if(t.closest('#grpSubmitBtn')){submitGroupMember();return;}
   const modeBtn=t.closest('[data-grp-mode]');
-  if(modeBtn){sfx('tick');grpState.avatar.mode=modeBtn.dataset.grpMode;renderGroupView();return;}
+  if(modeBtn){sfx('tick');grpState.avatar.mode=modeBtn.dataset.grpMode;if(cloudMode&&grpState.avatar.mode==='qq')grpState.qqAutoLoaded=false;renderGroupView();return;}
+  if(t.closest('#grpCloudQQFetch')){sfx('tick');loadBoundCloudQQAvatar();return;}
   if(t.closest('#grpQQFetch')){sfx('tick');loadQQAvatarPixel(grpState.avatar.qq);return;}
   if(t.closest('#grpLocalImgBtn')){byId('grpLocalImgFile')?.click();return;}
   if(t.closest('#grpRandomBtn')){sfx('tick');randomizeStudioAvatar();return;}
@@ -11074,14 +11164,42 @@ window.requestIdleCallback?.(prepareCardBackArt);
   snapshotEmitter = () => {
     activeHooks.onSnapshot?.({
       screen,
-      groupCount: save.groupRoster?.length || 0,
+      groupCount: groupCardCount(),
       adminUnlocked: isGroupAdmin(),
       totalDraws: save.draws || 0,
       level: save.level?.lv || 1,
     });
   };
+  function applyCloudCatalog(pool){
+    if(opening||chestBusy||multiRevealing||multiCeremonyActive||grpSummonDoneCb){deferredPool=pool;return;}
+    deferredPool=null;cloudCards=new Map(pool.cards.map(p=>[p.id,{...p,x:p.x??Infinity}]));
+    invalidateGroupCaches();counters();
+    if(screen==='market')renderMarket();
+    if(screen==='binder')renderBinder(true);
+    if(screen==='result'&&viewed?.isGroup){const p=computeGroupCards().get(viewed.id);if(p)renderPerson(p,resultSource,false);}
+    if(screen==='multi'){multiCards=multiCards.map(p=>p.isGroup?computeGroupCards().get(p.id)||p:p);renderMulti(false);}
+    if(screen==='group'&&grpState.step==='intro')renderGroupView();
+  }
+  enginePort={
+    captureSave:captureCloudSave,
+    setCatalog:applyCloudCatalog,
+    refreshGroup(){
+      document.querySelectorAll('[data-cloud-pool-note]').forEach(el=>el.textContent=groupPoolNote());
+      if(screen==='group'&&grpState.step==='intro')renderGroupView();
+      const curQq=activeHooks.cloud?.getSnapshot().user?.qqAvatarUrl??null;
+      if(screen==='group'&&grpState.step==='profile'&&curQq!==lastRenderedCloudQq){
+        lastRenderedCloudQq=curQq;grpState.qqAutoLoaded=false;renderGroupView();
+      }
+    },
+    isBusy(){return opening||chestBusy||swapping||progress>0||multiRevealing||multiCeremonyActive||!!grpSummonDoneCb;},
+  };
+  if(cloudMode){
+    byId('groupBody').addEventListener('input',()=>queueMicrotask(stageCloudGroup));
+    byId('groupBody').addEventListener('click',e=>{if(e.target.closest('[data-grp-opt],[data-grp-mode],[data-grp-mbti],[data-st-skin],[data-st-head],[data-st-hair],[data-st-body],[data-st-cloth],[data-st-hat],[data-st-glasses],[data-st-item],[data-st-scene],[data-st-sky],[data-st-female],#grpRandomBtn'))queueMicrotask(stageCloudGroup);});
+  }
+  activeHooks.onReady?.(enginePort);
   snapshotEmitter();
-  const snapTimer = setInterval(() => snapshotEmitter?.(), 1000);
+  const snapTimer = setInterval(() => {snapshotEmitter?.();if(deferredPool&&!enginePort.isBusy())applyCloudCatalog(deferredPool);}, 1000);
 
   return () => {
     clearInterval(snapTimer);

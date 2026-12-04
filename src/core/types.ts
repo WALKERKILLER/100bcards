@@ -40,6 +40,7 @@ export interface GroupMemberRecord {
   answers: number[];
   avatar: GroupAvatar;
   createdAt: number;
+  deterministic?: { luck: number; flavor: number[]; talent: number };
 }
 
 export interface GroupAbility {

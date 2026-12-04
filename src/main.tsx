@@ -5,6 +5,7 @@ import './styles/02-cards-and-ceremonies.css';
 import './styles/03-market-and-trophies.css';
 import './styles/04-multi-draw.css';
 import './styles/05-group-and-search.css';
+import './styles/06-cloud.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

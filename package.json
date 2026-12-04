@@ -7,25 +7,47 @@
   "description": "Offline-first 1 in 100 Billion card-drawing web game with 10-pull ceremonies, fuzzy binder search, and a psychometric Group Limited Pack",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 8080",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json && vite build && node scripts/build-server.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 8080",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/verify-e2e.mjs",
-    "verify": "node scripts/run-gates.mjs && pnpm test && pnpm build && node scripts/verify-app.mjs",
-    "verify:full": "pnpm verify && pnpm test:e2e"
+    "verify": "node scripts/run-gates.mjs && pnpm api:check && pnpm test && pnpm build && node scripts/verify-app.mjs && pnpm test:server",
+    "verify:full": "pnpm verify && pnpm test:e2e && pnpm test:cloud",
+    "dev:server": "tsx watch server/main.ts",
+    "start": "node dist-server/main.mjs",
+    "db:migrate": "tsx server/manage.ts migrate",
+    "db:backup": "tsx server/manage.ts backup",
+    "test:cloud": "tsx scripts/verify-cloud-e2e.ts",
+    "test:server": "node scripts/verify-server.mjs",
+    "api:generate": "tsx scripts/generate-api.ts",
+    "api:check": "tsx scripts/generate-api.ts --check"
   },
   "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@hono/zod-openapi": "1.6.3",
+    "better-auth": "1.7.29",
+    "better-sqlite3": "13.2.0",
+    "hono": "4.13.23",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "zod": "4.6.7",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.11",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "esbuild": "0.28.2",
+    "openapi-typescript": "7.13.0",
+    "tsx": "4.23.15",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.3"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

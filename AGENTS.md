@@ -33,6 +33,9 @@ Write code for human readers. Keep the primary logic path visible; introduce an 
 - Lint: `node scripts/run-gates.mjs`
 - Gates: `pnpm verify` (`node scripts/run-gates.mjs && pnpm test && pnpm build && node scripts/verify-app.mjs`)
 - Full verify (with browser E2E): `pnpm verify:full`
+- Backend dev: `pnpm dev:server`; server smoke: `pnpm test:server`; cloud browser E2E: `pnpm test:cloud`
+- API contract: `pnpm api:generate` refreshes OpenAPI/types; `pnpm api:check` rejects drift. See [docs/api/README.md](docs/api/README.md).
+- Deployment and database operations: [docs/deployment.md](docs/deployment.md)
 
 Run relevant tests while working and the shared gate runner before every commit. CI or an installed pre-commit hook may repeat the exhaustive matrix.
 

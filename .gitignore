@@ -2,7 +2,15 @@
 Thumbs.db
 node_modules/
 dist/
+dist-server/
 .env
 .env.*
 *.log
 tmp/
+var/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+*.pyc
+astrbot_plugin_100bcards.zip

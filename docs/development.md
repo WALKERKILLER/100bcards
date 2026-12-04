@@ -5,13 +5,13 @@ English is the working language of this repository. This document covers contrib
 ## Prerequisites
 
 - Git
-- Node.js >= 20 and `pnpm` (v9+ / v10+)
+- Node.js >= 22.13.0 and the pnpm version pinned in [package.json](../package.json); use a supported Node LTS release for deployment.
 
 ## Daily workflow
 
 1. Install dependencies:
    ```sh
-   pnpm install
+   pnpm install --frozen-lockfile
    ```
 2. Start the local Vite dev server (HMR at `http://127.0.0.1:8080/`):
    ```sh
@@ -22,8 +22,16 @@ English is the working language of this repository. This document covers contrib
    ```sh
    pnpm verify
    ```
-   This runs `node scripts/run-gates.mjs`, `pnpm test` (Vitest), `pnpm build` (`tsc --noEmit && vite build`), and `node scripts/verify-app.mjs`.
+   This runs governance, generated API drift checks, domain/backend/protocol tests, both TypeScript checks, frontend/backend builds, bundle contracts, and the built-server smoke check. Run `pnpm verify:full` when changing accounts, persistence, catalogs, or gameplay: it also exercises standalone and two-device cloud browser flows.
 5. Commit with a message that states the why; include a decision record reference when one changed.
+
+## Account development
+
+The default `pnpm dev` session is standalone. For cloud UI, set `VITE_CLOUD_ENABLED=true` when starting Vite; its `/api` proxy targets the localhost backend on port 8787. Provide the backend configuration described in [deployment](deployment.md), run `pnpm db:migrate`, then `pnpm dev:server` in another terminal. `APP_ORIGIN` must match the actual browser origin, including its port.
+
+There is no development login bypass. Initialize invitations and administrator roles through the operator commands in [deployment](deployment.md). `pnpm test:cloud` uses synthetic CAPTCHA answers while keeping real registration/password sessions, SQLite, HTTP, SSE, and two browser profiles. It requires no production data or SMTP service.
+
+API schema changes run `pnpm api:generate` and retain both generated artifacts. See [API reference](api/README.md) for their ownership and drift-check contract.
 
 ## Source attribution
 

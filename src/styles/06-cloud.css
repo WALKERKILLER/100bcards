@@ -1,0 +1,923 @@
+/* ---------- 顶栏云存档入口（与 .group-entry-btn 统一暖纸鎏金体系） ---------- */
+.cloud-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 176px;
+  padding: 0 9px 0 10px;
+  border: 1px solid #d5c4a3;
+  border-radius: 99px;
+  font: 750 11.5px/1 Archive, system-ui, sans-serif;
+  letter-spacing: .06em;
+  color: var(--ink);
+  background: linear-gradient(180deg, #fffdf9, #f3ebda);
+  box-shadow: 0 2px 0 #cfc0a4, 0 8px 16px -10px #3a2a1a55, inset 0 1px 0 #fff;
+  cursor: pointer;
+  transition: transform .14s var(--ease), border-color .2s;
+}
+.cloud-account-btn:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .cloud-account-btn:hover { border-color: #b78838; transform: translateY(-1px); }
+}
+.cloud-account-btn.has-avatar { padding-left: 5px; }
+.cloud-btn-avatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #d5c4a3;
+  background: #272053;
+}
+.cloud-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cloud-account-btn > small {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  color: #6b5b40;
+  background: #221b250d;
+  white-space: nowrap;
+}
+.cloud-account-btn.tone-synced > small { color: #246842; background: #2f8a5818; }
+.cloud-account-btn.tone-pending > small,
+.cloud-account-btn.tone-syncing > small { color: #8c5a0d; background: #d9932620; }
+.cloud-account-btn.tone-conflict > small,
+.cloud-account-btn.tone-error > small { color: #9e2f24; background: #c2493d1c; }
+
+.cloud-dot {
+  flex: none;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #b68b44;
+  box-shadow: 0 0 0 2px #b68b4426;
+}
+.tone-synced .cloud-dot { background: #2f8a58; box-shadow: 0 0 0 2px #2f8a5828; }
+.tone-pending .cloud-dot,
+.tone-syncing .cloud-dot { background: #d99326; box-shadow: 0 0 0 2px #d9932630; }
+.tone-offline .cloud-dot { background: #8c8294; box-shadow: 0 0 0 2px #8c829426; }
+.tone-conflict .cloud-dot,
+.tone-error .cloud-dot { background: #c2493d; box-shadow: 0 0 0 2px #c2493d2e; }
+.tone-syncing .cloud-dot { animation: cloud-pulse 1.2s ease-in-out infinite; }
+@keyframes cloud-pulse { 50% { opacity: .4; transform: scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .tone-syncing .cloud-dot { animation: none; } }
+
+/* ---------- 云存档弹窗（暖纸档案盒 × 移动底抽屉） ---------- */
+.cloud-dialog {
+  width: min(92vw, 480px);
+  max-height: min(86dvh, 720px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #dfd1b6;
+  border-radius: 22px;
+  background: var(--paper-tex, none), linear-gradient(180deg, #fffdf9, #f5eee0);
+  color: var(--ink);
+  box-shadow: 0 26px 64px -16px #18102680, inset 0 1.5px 0 #fff;
+  font: inherit;
+}
+.cloud-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.cloud-dialog::backdrop {
+  background: #1a141f78;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.cloud-dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid #e6dbc5;
+}
+.cloud-head-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.cloud-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--ink);
+}
+.cloud-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid #e2d5bc;
+  background: #fffdf8;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b5b40;
+  font-variant-numeric: tabular-nums;
+}
+.cloud-status-pill time {
+  color: var(--dim);
+  font-weight: 600;
+  margin-left: 2px;
+}
+.cloud-close-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #e0d3ba;
+  background: #fffdf8;
+  color: var(--dim);
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 0 #d4c5aa, inset 0 1px 0 #fff;
+  transition: background .16s, color .16s, border-color .16s, transform .12s;
+}
+.cloud-close-btn:active { transform: scale(.93); }
+@media (hover: hover) {
+  .cloud-close-btn:hover { background: #fff; color: var(--ink); border-color: #b78838; }
+}
+.cloud-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc0a4 transparent;
+}
+.cloud-dialog-body::-webkit-scrollbar { width: 5px; }
+.cloud-dialog-body::-webkit-scrollbar-track { background: transparent; }
+.cloud-dialog-body::-webkit-scrollbar-thumb { background: #cfc0a4; border-radius: 99px; }
+
+/* ---------- 文案、表单与统一按钮层级 ---------- */
+.cloud-lead {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--dim);
+}
+.cloud-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.cloud-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cloud-mode-tabs { margin: 0 0 2px; }
+.cloud-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cloud-field .grp-label { margin: 0 0 6px; }
+.cloud-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cloud-mono-input {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: .06em;
+}
+.cloud-captcha-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.cloud-captcha {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cloud-captcha img {
+  display: block;
+  width: 132px;
+  height: 46px;
+  border: 1px solid #d5c4a3;
+  border-radius: 10px;
+  background: #fffdf8;
+  image-rendering: pixelated;
+  box-shadow: inset 0 1px 2px #3a2a1a12;
+}
+.cloud-captcha-loading {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 46px;
+  border: 1px dashed #d5c4a3;
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--dim);
+  background: #fffdf8;
+}
+.cloud-captcha-input {
+  height: 46px;
+  text-align: center;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+}
+.cloud-captcha-input::placeholder {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-transform: none;
+}
+.cloud-submit-row { margin-top: 4px; }
+
+/* 按钮体系（与 .draw-btn.multi / .grp-mini-btn 统一） */
+.cloud-btn-primary,
+.cloud-btn-secondary,
+.cloud-btn-ghost,
+.cloud-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font: 750 13px/1.2 Archive, system-ui, sans-serif;
+  letter-spacing: .08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .13s var(--ease), border-color .18s, background .18s, box-shadow .18s, opacity .18s;
+}
+.cloud-submit-row .cloud-btn-primary,
+.cloud-stack-actions .cloud-btn-primary,
+.cloud-stack-actions .cloud-btn-secondary,
+.cloud-stack-actions .cloud-btn-ghost {
+  width: 100%;
+  min-height: 42px;
+}
+.cloud-btn-primary {
+  color: #2d1a05;
+  border: 1px solid #cfa041;
+  background: linear-gradient(108deg, #e0a943 0%, #ffe9a6 46%, #f0b83c 100%);
+  box-shadow: 0 2.5px 0 #b38021, 0 8px 16px -10px #9c6a1080, inset 0 1px 0 #fff9;
+}
+.cloud-btn-primary:active {
+  transform: translateY(1.5px);
+  box-shadow: 0 1px 0 #b38021, inset 0 1px 0 #fff9;
+}
+@media (hover: hover) {
+  .cloud-btn-primary:hover:not(:disabled) { filter: brightness(1.03); }
+}
+.cloud-btn-secondary {
+  color: var(--ink);
+  border: 1px solid #d5c4a3;
+  background: linear-gradient(180deg, #fffdf9, #f3ebda);
+  box-shadow: 0 2px 0 #cfc0a4, inset 0 1px 0 #fff;
+}
+.cloud-btn-secondary:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #cfc0a4, inset 0 1px 0 #fff;
+}
+@media (hover: hover) {
+  .cloud-btn-secondary:hover:not(:disabled) { border-color: #b78838; background: linear-gradient(180deg, #fff, #f7f0e0); }
+}
+.cloud-btn-ghost {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #5b5064;
+  border: 1px solid #221b2516;
+  background: #221b2508;
+}
+.cloud-btn-ghost:active { transform: scale(.96); }
+@media (hover: hover) {
+  .cloud-btn-ghost:hover:not(:disabled) { color: var(--ink); background: #221b2512; border-color: #b7883855; }
+}
+.cloud-btn-danger {
+  color: #9e2f24;
+  border: 1px solid #e5b3ae;
+  background: #fff6f5;
+  box-shadow: 0 2px 0 #e5c2be;
+}
+.cloud-btn-danger:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .cloud-btn-danger:hover:not(:disabled) { background: #fdecea; border-color: #c96d65; }
+}
+.cloud-btn-primary:disabled,
+.cloud-btn-secondary:disabled,
+.cloud-btn-ghost:disabled,
+.cloud-btn-danger:disabled {
+  opacity: .46;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+/* 同步补齐 .grp-mini-btn 的主次/危险变体（我的群友卡、草稿页、弹窗共用） */
+.grp-mini-btn.primary-mini {
+  color: #2d1a05;
+  border-color: #cfa041;
+  background: linear-gradient(108deg, #e0a943 0%, #ffe9a6 46%, #f0b83c 100%);
+  box-shadow: 0 2px 0 #b38021, inset 0 1px 0 #fff9;
+}
+@media (hover: hover) {
+  .grp-mini-btn.primary-mini:hover { color: #2d1a05; border-color: #b38021; filter: brightness(1.03); }
+}
+.grp-mini-btn.danger-mini {
+  color: #9e2f24;
+  border-color: #e5b3ae;
+  background: #fff6f5;
+}
+.grp-mini-btn.danger-mini.armed {
+  color: #fff;
+  border-color: #9e2f24;
+  background: linear-gradient(180deg, #c94338, #93261d);
+}
+@media (hover: hover) {
+  .grp-mini-btn.danger-mini:hover { color: #9e2f24; border-color: #c96d65; background: #fdecea; }
+  .grp-mini-btn.danger-mini.armed:hover { color: #fff; background: linear-gradient(180deg, #d44d42, #9e2b21); }
+}
+.grp-showcase-tools .grp-mini-btn {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 11.5px;
+}
+
+/* ---------- 已登录身份卡、状态卡片与冲突卡 ---------- */
+.cloud-signed-in {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cloud-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: linear-gradient(150deg, #272053, #191433);
+  color: #f7ecd0;
+  box-shadow: inset 0 0 0 1px #f3cf7a55, 0 10px 22px -14px #181036cc;
+}
+.cloud-avatar-badge {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #2d1a05;
+  background: linear-gradient(135deg, #ffe9a6, #d99f38);
+  box-shadow: inset 0 1px 0 #fff9;
+}
+.cloud-avatar-badge.has-photo {
+  background: #1b1533;
+  box-shadow: 0 0 0 1.5px #f3cf7a88, 0 4px 10px -4px #0009;
+}
+.cloud-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cloud-profile-meta {
+  flex: 1;
+  min-width: 0;
+}
+.cloud-identity {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.cloud-identity strong { color: #fff8e4; font-weight: 800; }
+.cloud-profile-meta small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #d6cceecc;
+}
+.cloud-role-tag {
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  color: #ffe7a0;
+  background: #ffffff18;
+  box-shadow: inset 0 0 0 1px #f3cf7a66;
+}
+
+.cloud-section-card {
+  padding: 14px 15px;
+  border-radius: 14px;
+  background: #fffdf9;
+  border: 1px solid #e6dbc5;
+  box-shadow: inset 0 1px 0 #fff, 0 4px 12px -10px #3a2a1a40;
+}
+.cloud-section-card h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .05em;
+  color: var(--ink);
+}
+.cloud-bind-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cloud-bind-head h3 { margin: 0; }
+.cloud-qq-card code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f5ebd6;
+  color: #7c5216;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.cloud-bind-voucher {
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid #d8be8a;
+  background: linear-gradient(180deg, #fffaf0, #f6ead4);
+}
+.cloud-bind-voucher-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.cloud-bind-voucher .cloud-bind-code {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #d5c4a3;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  user-select: all;
+}
+.cloud-bind-timer {
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: #8c5a0d;
+}
+.grp-bound-qq {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #e6dbc5;
+  background: #faf6ec;
+}
+.grp-bound-qq-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.grp-bound-qq-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid #d5c4a3;
+  background: #272053;
+}
+.grp-bound-qq-info strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.grp-bound-qq-info small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.grp-bound-qq-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cloud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cloud-stack-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cloud-conflict {
+  padding: 14px 15px;
+  border-radius: 14px;
+  border: 1px solid #dcb264;
+  border-left: 3.5px solid #c58420;
+  background: linear-gradient(180deg, #fff9e8, #f7ebd2);
+}
+.cloud-conflict h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #6e4509;
+}
+.cloud-conflict p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6b532d;
+}
+.cloud-notice {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1px dashed #d5c4a3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cloud-notice p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.cloud-footer-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+.cloud-alert {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fff3f2;
+  border: 1px solid #efc0bb;
+  color: #a33329;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- 管理员折叠卡 ---------- */
+.cloud-admin {
+  border: 1px solid #dfd1b6;
+  border-radius: 14px;
+  background: #fffdf9;
+  overflow: hidden;
+}
+.cloud-admin summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .05em;
+  color: #6e5225;
+  background: linear-gradient(180deg, #fffdf9, #f7f0e1);
+  user-select: none;
+}
+.cloud-admin summary::-webkit-details-marker { display: none; }
+.cloud-chevron {
+  width: 15px;
+  height: 15px;
+  color: var(--gold);
+  transition: transform .2s var(--ease);
+}
+.cloud-admin[open] .cloud-chevron { transform: rotate(180deg); }
+.cloud-admin-body {
+  padding: 14px 15px 16px;
+  border-top: 1px solid #ece2cf;
+}
+.cloud-admin-section h3 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: .05em;
+  color: var(--ink);
+}
+.cloud-admin-divider {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed #dfd1b6;
+}
+.cloud-inline-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cloud-token-form {
+  grid-template-columns: minmax(0, 1.5fr) minmax(72px, .7fr) auto;
+}
+.cloud-inline-form .grp-label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+.cloud-inline-submit { height: 40px; }
+.cloud-issued {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #d8be8a;
+  background: #f8f0df;
+}
+.cloud-issued textarea {
+  height: auto;
+  padding: 9px 11px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+  word-break: break-all;
+}
+.cloud-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+.cloud-list-head h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  color: var(--dim);
+}
+.cloud-list-tools { display: flex; gap: 6px; }
+.cloud-admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 230px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d5c4a3 transparent;
+}
+.cloud-admin-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid #ede4d2;
+  font-size: 12px;
+}
+.cloud-admin-list li:last-child { border-bottom: 0; }
+.cloud-record-info { min-width: 0; overflow-wrap: anywhere; }
+.cloud-record-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cloud-record-top code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.cloud-record-info small {
+  display: block;
+  margin-top: 3px;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.cloud-tag {
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .03em;
+}
+.cloud-tag.ok { color: #246842; background: #2f8a581a; }
+.cloud-tag.used { color: #6e5225; background: #c9923020; }
+.cloud-tag.off { color: #7b7384; background: #221b2512; }
+.cloud-revoke-btn { flex: none; min-height: 30px; padding: 0 10px; font-size: 11px; }
+.cloud-empty-row {
+  margin: 8px 0 0;
+  padding: 14px 10px;
+  text-align: center;
+  border-radius: 10px;
+  border: 1px dashed #e2d5bc;
+  font-size: 12px;
+  color: var(--dim);
+}
+.cloud-admin-msg { margin-top: 10px; text-align: left; }
+
+/* ---------- 危险区折叠 ---------- */
+.cloud-danger {
+  border-top: 1px solid #e6dbc5;
+  padding-top: 12px;
+}
+.cloud-danger summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8c6a62;
+  user-select: none;
+}
+.cloud-danger summary::-webkit-details-marker { display: none; }
+.cloud-danger .cloud-chevron { color: #a6867e; }
+.cloud-danger[open] .cloud-chevron { transform: rotate(180deg); }
+.cloud-danger-body { margin-top: 10px; }
+.cloud-danger .grp-check { margin: 10px 0 12px; }
+
+/* ---------- 我的群友卡 · 单题列表与草稿对比 ---------- */
+.cloud-question-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+.cloud-q-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  text-align: left;
+  border: 1px solid #dfd3bc;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 2px 0 #ddd1ba, 0 6px 12px -10px #3a2a1a40;
+  cursor: pointer;
+  transition: transform .14s var(--ease), border-color .16s, background .16s;
+}
+.cloud-q-item:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .cloud-q-item:hover { border-color: #b88835; background: #fffdf8; transform: translateY(-1px); }
+}
+.cloud-q-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold2);
+  background: #f5ebd6;
+  border: 1px solid #e1cfa9;
+  margin-top: 1px;
+}
+.cloud-q-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.cloud-q-body b {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.cloud-q-body small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #7c6745;
+}
+
+.cloud-diff-list {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0 16px;
+}
+.cloud-diff-card {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e6dbc5;
+}
+.cloud-diff-card > b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.cloud-diff-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.cloud-diff-side {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #faf6ec;
+  border: 1px solid #ebe0ca;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cloud-diff-side span {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  color: var(--dim);
+}
+
+/* ---------- 多标签页拦截浮层 ---------- */
+.cloud-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: var(--desk-tex, none), radial-gradient(130% 85% at 50% 0%, #fffffff0 0%, #f5f4f0f5 50%, #e3e1daf5 100%);
+  padding: 20px;
+}
+.cloud-blocker-card {
+  width: min(100%, 400px);
+  text-align: center;
+}
+.cloud-blocker-card .cloud-submit-row { margin-top: 16px; }
+
+/* ---------- 移动端适配 ---------- */
+@media (max-width: 559px) {
+  .cloud-dialog {
+    width: min(calc(100vw - 16px), 460px);
+    max-height: 88dvh;
+    margin: auto auto max(10px, env(safe-area-inset-bottom));
+    border-radius: 22px;
+  }
+  .cloud-dialog-head { padding: 16px 16px 12px; }
+  .cloud-dialog-body { padding: 14px 16px 20px; }
+  .cloud-field-row,
+  .cloud-diff-cols { grid-template-columns: 1fr; }
+  .cloud-captcha-row { grid-template-columns: 1fr; }
+  .cloud-inline-form,
+  .cloud-token-form { grid-template-columns: 1fr 1fr; }
+  .cloud-inline-submit { grid-column: 1 / -1; width: 100%; }
+}
+@media (max-width: 420px) {
+  .cloud-account-btn { max-width: 144px; padding: 0 7px 0 8px; gap: 5px; }
+  .cloud-account-btn > small { font-size: 9px; padding: 2px 5px; }
+}

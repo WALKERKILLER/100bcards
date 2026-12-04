@@ -7,7 +7,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 ```text
 100bcards/
 ├── index.html                        # Minimal Vite HTML entry point (14 lines)
-├── package.json                      # pnpm scripts & dependencies (Vite 6, React 19, TS 5, Zustand 5, Vitest)
+├── package.json                      # Frontend/backend commands and pinned server dependencies
 ├── vite.config.ts                    # Static relative build (base: './') & explicit manualChunks splitting
 ├── tsconfig.json                     # Strict TypeScript compiler configuration
 ├── public/                           # Static companion files copied verbatim into dist/
@@ -20,20 +20,27 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   ├── main.tsx                      # React 19 root mount + modular CSS entry imports
 │   ├── App.tsx                       # Root shell wiring Zustand store & imperative game engine lifecycle
 │   ├── assets/fonts/                 # Externalized Archive WOFF fonts (archive-400.woff, archive-750.woff)
-│   ├── styles/                       # 5 focused domain CSS modules (01-fonts-and-base .. 05-group-and-search)
-│   ├── components/                   # React 19 shell & overlay components (GameShell, MultiCeremonyOverlay, GroupSummonOverlay)
-│   ├── stores/                       # Zustand reactive state store (useAppStore.ts — cloud-sync & shell seam)
+│   ├── styles/                       # Domain CSS, including 06-cloud.css for account dialogs
+│   ├── components/                   # React shell, ceremonies, and AccountPanel
+│   ├── stores/                       # Zustand engine/shell snapshots
+│   ├── sync/                         # Cloud controller, account-local persistence, and protocol tests
 │   ├── core/                         # Pure TypeScript domain logic + colocated Vitest unit tests (__tests__/)
 │   │   ├── types.ts                  # Shared domain types
 │   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group milestones
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve
-│   │   └── admin-auth.ts             # Passphrase gate & session boundary for Group Limited Pack admin
+│   │   ├── admin-auth.ts             # Standalone local roster preview gate
+│   │   ├── cloud-contract.ts         # Save/draft validation and display-only projections
+│   │   ├── legacy-cloud.ts           # Disjoint legacy-card identity conversion
+│   │   └── group-scoring.ts          # Shared server/engine scoring dependencies
 │   ├── data/                         # Code-split static datasets
 │   │   ├── group-questions.ts        # 20 survey items, talents, MBTI list, pixel studio palettes
+│   │   ├── abilities.js              # Shared original ability registry
 │   │   ├── historical-data.js        # Historical figure catalog & Latinized name tables
 │   │   └── i18n-data.js              # 17-language localization tables & S2T conversion map
 │   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js + .d.ts)
+├── server/                           # Hono/Better Auth API, SQLite service/events, migrations, tests
+├── dist-server/                      # Generated Node entry points and copied SQL migrations
 ├── assets/                           # Preview visuals and repository media
 ├── questionnaire/                    # Psychometric design spec for the Group Limited Pack
 ├── scripts/                          # repo-seed governance gates + bundle/source verifier (`verify-app.mjs`)
@@ -44,11 +51,11 @@ This document is the ordered map of the repository: composition, modules, seams,
 
 ## Runtime architecture
 
-The game builds via **Vite 6** (`pnpm build`) into a self-contained static bundle in `dist/` (`base: './'`) that can be served at `/` or any subpath with zero backend requirements:
+The default build emits a standalone static bundle in `dist/` (`base: './'`) and optional backend entries in `dist-server/`. Standalone play needs only `dist/` and supports root/subpath hosting. Building with `VITE_CLOUD_ENABLED=true` enables same-origin `/api` integration and requires root-path deployment; see [deployment](deployment.md).
 
 1. **Application shell & state (`src/App.tsx`, `src/components/`, `src/stores/`)**
    - `GameShell.tsx`, `MultiCeremonyOverlay.tsx`, and `GroupSummonOverlay.tsx` own the semantic DOM structure, including `<dialog id="dialog" closedby="any">` for native light-dismiss dialogs (with feature-detected fallback in the runtime).
-   - `useAppStore.ts` (Zustand) mirrors reactive snapshots (`screen`, `groupCount`, `adminUnlocked`, `totalDraws`, `level`, `syncStatus`) and is the primary integration point for upcoming user-account and cloud-sync UI.
+   - `useAppStore.ts` (Zustand) mirrors engine snapshots. `AccountPanel.tsx` subscribes to the cloud controller for invitation registration, login, enrollment, recovery, and account-data actions. `AdminPanel.tsx` owns invitation and scoped API-credential tools.
 2. **Pure TypeScript domain core (`src/core/`)**
    - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`) and `群友限定包` (`group:1`).
    - **Fuzzy binder search (`binder-search.ts`)**: Unicode NFKD / full-width / S2T–T2S normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, and exact rarity tokens.
@@ -60,9 +67,14 @@ The game builds via **Vite 6** (`pnpm build`) into a self-contained static bundl
 4. **Imperative WebGL / Canvas / Audio runtime (`src/engine/bootstrap-game.js`)**
    - Owns the 60fps WebGL 3D booster pack renderer (including custom starry-gold `群友限定包`), procedural `84×44` animated pixel portraits, `26×26` QQ-avatar pixelizer, 3-act 10-pull ceremony, fullscreen anime-gacha group summon ceremony (`#groupSummon`), and Web Audio synthesizer.
    - Below-the-fold binder cards and trophy rows use `content-visibility: auto` + `contain-intrinsic-size` for smooth scrolling.
-5. **Persistence & future Cloud Sync seam**
-   - Player progress persists in `localStorage` under key `human-archive-pixel-2` with full JSON export/import/reset.
-   - **Planned extension seam**: `src/core/admin-auth.ts`, `src/stores/useAppStore.ts`, and `storeSave()`/`load()` in `src/engine/bootstrap-game.js` are the documented boundaries where the upcoming account system and cloud-sync layer will attach (governed by an Approved spec in `docs/specs/`).
+5. **Persistence and optional cloud synchronization**
+   - Standalone progress uses `human-archive-pixel-2`. Cloud mode reads legacy data without modifying that key, remaps local-only group IDs, and separates guest/account snapshots in IndexedDB with a synchronous progress mirror and a Web Lock preventing concurrent player tabs.
+   - `src/sync/client.ts` owns conditional snapshot uploads, durable pending requests, explicit conflict recovery, private card drafts, and SSE-driven refresh. Account changes reload the engine after local persistence; the engine's disposer is not a complete hot-swap boundary.
+   - Engine hooks capture sanitized progress and defer public catalog replacement until a safe reveal boundary. Personal progress and public card catalogs have separate ownership.
+6. **Optional backend (`server/`)**
+   - `app.ts` owns Better Auth password sessions, HTTP authorization, input limits, and session-scoped SSE. `identity.ts` owns invitation redemption, CAPTCHA binding, account names, and scoped administrator credentials. `service.ts` owns revisioned saves, private drafts, automatic publication, and redacted withdrawn identities.
+   - `db.ts` and checked-in SQL migrations own a single local SQLite connection using WAL/FULL. `events.ts` shares one committed-event dispatcher across connections; notifications carry invalidations, never save bodies or answers.
+   - `main.ts` composes API and static serving. `manage.ts` owns migrations, initial invitations/roles, online backups, and restore timeline fencing. `api-schema.ts` supplies request validation and the generated [OpenAPI reference](api/README.md). Runtime contracts live in [account behavior](specs/0002-accounts-and-cloud-sync.md), [the technical protocol](specs/0003-self-hosted-sync-architecture.md), and [invitation accounts](specs/0004-invitation-accounts-and-openapi.md); operating procedures live in [deployment](deployment.md).
 
 ## Conventions
 
