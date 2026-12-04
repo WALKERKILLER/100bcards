@@ -6,6 +6,7 @@ export const BASE_GIFT_N = 5;
 export const BASE_CD = 5 * 60 * 1000;
 export const MARKET_FREE = 'goldFamous:1';
 export const MARKET_GROUP_FREE = 'group:1';
+export const MARKET_MEME_FREE = 'meme:1';
 
 export const SHELF_WEIGHTS: ReadonlyArray<readonly [number, ShelfCategory]> = [
   [30, 'normal'],
@@ -50,6 +51,13 @@ export function readGroupClaimLevel(m: Partial<MarketState> | null | undefined):
     : 0;
 }
 
+export function readMemeClaimLevel(m: Partial<MarketState> | null | undefined): number {
+  if (!m) return 0;
+  return typeof m.memeClaimLevel === 'number' && Number.isSafeInteger(m.memeClaimLevel) && m.memeClaimLevel >= 0
+    ? m.memeClaimLevel
+    : 0;
+}
+
 export function milestoneNeed(last: number): number {
   if (last < 10) return 10;
   if (last < 100) return Math.min(100, 20 * (Math.floor(last / 20) + 1));
@@ -64,6 +72,10 @@ export function goldNeed(m: Partial<MarketState>): number {
 
 export function groupNeed(m: Partial<MarketState>): number {
   return milestoneNeed(m.groupClaimLevel ?? 0);
+}
+
+export function memeNeed(m: Partial<MarketState>): number {
+  return milestoneNeed(m.memeClaimLevel ?? 0);
 }
 
 export function baseLeft(m: Partial<MarketState>, now: number = Date.now()): number {

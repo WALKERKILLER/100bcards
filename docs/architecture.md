@@ -26,7 +26,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   ├── sync/                         # Cloud controller, account-local persistence, and protocol tests
 │   ├── core/                         # Pure TypeScript domain logic + colocated Vitest unit tests (__tests__/)
 │   │   ├── types.ts                  # Shared domain types
-│   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group milestones
+│   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme milestones
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve
 │   │   ├── admin-auth.ts             # Standalone local roster preview gate
@@ -37,6 +37,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── group-questions.ts        # 20 survey items, talents, MBTI list, pixel studio palettes
 │   │   ├── abilities.js              # Shared original ability registry
 │   │   ├── historical-data.js        # Historical figure catalog & Latinized name tables
+│   │   ├── meme-data.js              # Curated 50-card Internet Meme Pack dataset (with source attribution)
 │   │   └── i18n-data.js              # 17-language localization tables & S2T conversion map
 │   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js + .d.ts)
 ├── server/                           # Hono/Better Auth API, SQLite service/events, migrations, tests
@@ -57,12 +58,12 @@ The default build emits a standalone static bundle in `dist/` (`base: './'`) and
    - `GameShell.tsx`, `MultiCeremonyOverlay.tsx`, and `GroupSummonOverlay.tsx` own the semantic DOM structure, including `<dialog id="dialog" closedby="any">` for native light-dismiss dialogs (with feature-detected fallback in the runtime).
    - `useAppStore.ts` (Zustand) mirrors engine snapshots. `AccountPanel.tsx` subscribes to the cloud controller for invitation registration, login, enrollment, recovery, and account-data actions. `AdminPanel.tsx` owns invitation and scoped API-credential tools.
 2. **Pure TypeScript domain core (`src/core/`)**
-   - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`) and `群友限定包` (`group:1`).
+   - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`), `群友限定包` (`group:1`), and `网络迷因包` (`meme:1`, purple special-pack shelf).
    - **Fuzzy binder search (`binder-search.ts`)**: Unicode NFKD / full-width / S2T–T2S normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, and exact rarity tokens.
    - **Psychometric scoring (`group-psychometrics.ts`)**: Deterministic 20-question scoring, Q19 L-scale compression, six-attribute generation, group talents, and an R/SR-centered rarity curve blending all-around mean (`58%`) with top-2 standout strengths (`42%`); see [ADR 0007](decisions/0007-group-psychometric-rarity-calibration.md).
    - **Admin boundary (`admin-auth.ts`)**: Passphrase verification (`verifyGroupAdminPass`) and `sessionStorage` session isolation (`isGroupAdmin`).
 3. **Code-split static data (`src/data/`) & externalized assets (`src/assets/fonts/`)**
-   - `historical-data.js` and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data.
+   - `historical-data.js` (including `meme-data.js`) and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data.
    - Binary `Archive` WOFF fonts are served as external hashed files with `font-size-adjust: from-font` for layout stability.
 4. **Imperative WebGL / Canvas / Audio runtime (`src/engine/bootstrap-game.js`)**
    - Owns the 60fps WebGL 3D booster pack renderer (including custom starry-gold `群友限定包`), procedural `84×44` animated pixel portraits, `26×26` QQ-avatar pixelizer, 3-act 10-pull ceremony, fullscreen anime-gacha group summon ceremony (`#groupSummon`), and Web Audio synthesizer.

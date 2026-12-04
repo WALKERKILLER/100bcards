@@ -8,8 +8,10 @@ import {
   NL_TOK, NL_HAN, NL_LOCAL, NL_EARLY, NAME_LATIN, NL_COMBO,
   nlCap, nlPinyin, nlPart, nlFamily, latinName, NAME_KEY,
   bindHistoricalRuntime, registerLatinName, NAME_LOCAL_CACHE, localName,
+  unmaskHistoricalId,
   HISTORICAL_ROWS_ALL, RETIRED_HISTORICAL_IDS, HISTORICAL_FAME_ORDER_ALL,
   HISTORICAL_OCCUPATION_NAMES, HISTORICAL_OCCUPATION_CODES_ALL, HISTORICAL_OCCUPATIONS,
+  MEME_SPEC, MEME_PROFILES, MEME_EN_WORDS,
 } from '../data/historical-data.js';
 import {
   S2T, S2T_PHRASES, S2T_NAME, S2T_RE, s2tChars, registerI18nLocales,
@@ -23,9 +25,9 @@ import {
   strHash32, hashNormal, normalTailProb, groupRosterSig, computeGroupCardsPure,
 } from '../core/group-psychometrics';
 import {
-  SHELF_INTERVAL, BASE_GIFT, BASE_GIFT_N, BASE_CD, MARKET_FREE, MARKET_GROUP_FREE,
+  SHELF_INTERVAL, BASE_GIFT, BASE_GIFT_N, BASE_CD, MARKET_FREE, MARKET_GROUP_FREE, MARKET_MEME_FREE,
   SHELF_WEIGHTS, SHELF_TIER, dayKey, shelfSlot, slotKey,
-  readGoldClaimLevel, readGroupClaimLevel, milestoneNeed, goldNeed, groupNeed, baseLeft,
+  readGoldClaimLevel, readGroupClaimLevel, readMemeClaimLevel, milestoneNeed, goldNeed, groupNeed, memeNeed, baseLeft,
 } from '../core/market-rules';
 import {
   GROUP_ADMIN_SESSION_KEY, GROUP_ADMIN_PASS_KEY, GROUP_ADMIN_DEFAULT_PASS,
@@ -87,12 +89,18 @@ const HISTORICAL_CATEGORIES=['科学家','哲学家','国家或政府首脑','�
 const CHIANG_ID=88202537867;
 const BUFFETT_ID=100_000_000_001;
 const supportedPersonId=id=>isGroupId(id)||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
-const HISTORICAL_ROWS=HISTORICAL_ROWS_ALL.filter(row=>row[7]!==null);
+// Source: "1000亿分之一 · 中文网络迷因扩展版" — https://github.com/SHxiaoleya/100bcards-meme (commit f5002d0c)
+// Derived: curated Internet Meme Pack rarity mapping and inclusion alongside living/deceased historical rows.
+const MEME_SCORE=new Map(MEME_SPEC.map(([raw,score])=>[unmaskHistoricalId(raw),score]));
+const MEME_IDS=new Set(MEME_SCORE.keys());
+const memeTargetX=id=>SCORE_A*SCORE_Q**((MEME_SCORE.get(id)-100)/10);
+const memeTierOf=id=>MEME_SCORE.has(id)?tierForX(memeTargetX(id)):null;
+const HISTORICAL_ROWS=HISTORICAL_ROWS_ALL.filter(row=>row[7]!==null||MEME_IDS.has(row[0]));
 HISTORICAL_ROWS.push([88202537867,"蒋介石",3,"统帅",22653,10,31,23703,4,"中国","东亚","CN",0,0,"Q16574",[[214,637,4],[203,873,4],[190,18427,3],[211,53681,3],[215,2137486,2],[217,3864219,2],[86,103728451,1],[78,257913682,1]],"Chiang Kai-shek",65,42]);
 HISTORICAL_OCCUPATIONS.set(CHIANG_ID,'MILITARY PERSONNEL');
 HISTORICAL_ROWS.push([BUFFETT_ID,"沃伦·巴菲特",6,"投资家",23167,8,30,24323,12,"美国","美洲","US",0,0,"Q47213",[],"Warren Buffett",52,75,1]);
 HISTORICAL_OCCUPATIONS.set(BUFFETT_ID,'BUSINESSPERSON');
-const HISTORICAL_OCCUPATION_CODES=HISTORICAL_OCCUPATION_CODES_ALL.filter((_,i)=>HISTORICAL_ROWS_ALL[i][7]!==null);
+const HISTORICAL_OCCUPATION_CODES=HISTORICAL_OCCUPATION_CODES_ALL.filter((_,i)=>HISTORICAL_ROWS_ALL[i][7]!==null||MEME_IDS.has(HISTORICAL_ROWS_ALL[i][0]));
 const HISTORICAL_FAME_ORDER=HISTORICAL_FAME_ORDER_ALL.filter(id=>HISTORICAL_ROWS.some(row=>row[0]===id));
 HISTORICAL_FAME_ORDER.push(CHIANG_ID);
 const historicalById=new Map(HISTORICAL_ROWS.map(row=>[row[0],row]));
@@ -302,6 +310,7 @@ const HISTORICAL_PROFILES = {
   "83577773326":[[66,151,53,null,48,44],[[0,0,7],[72,0,39],[216,0,66],[336,2,38],[372,2,26],[564,0,44]],[["作曲",2,132],["和声感",5,0],["节奏感",21,0],["乐器演奏",67,84],["想象力",98,0]],[[72,"希望练琴的时候，能让我把最喜欢的那几小节多弹一遍","I hope I can play my favorite bars again during practice."],[252,"想在维也纳写一段能让自己满意的钢琴曲","I want to write a passage for piano I’m happy with in Vienna."],[336,"希望等人说话时还能听清句子的最后几个字","I hope I can still hear the last few words when someone speaks."],[552,"希望有人能把我听不见的这一段奏给满厅的人听","I hope someone plays the passage I can’t hear for a full hall."]],"音乐创作覆盖钢琴、室内乐和交响乐。听力在成年后衰退，1801 年通信及 1802 年《海利根施塔特遗书》记录困扰。","https://www.beethoven.de/en/g/zeittafel-beethoven-in-wien"],
   "83150908241":[[54,150,58,null,49,46],[[0,0,7],[72,0,39],[192,0,54],[300,2,67],[408,0,34],[408,2,40]],[["作曲",4,60],["和声感",4,0],["音高辨识",6,0],["乐器演奏",12,60],["节奏感",13,0],["幽默感",711,0]],[[72,"希望下一座宫廷里的人也愿意听我弹一段新的","I hope the next court will listen to a new piece of mine."],[228,"想给管弦乐里的木管再多写一点自己的旋律","I want to give the woodwinds a little more melody of their own."],[300,"希望在维也纳还能靠自己的音乐谋生","I hope I can make a living from my own music in Vienna."],[408,"希望那份新委托的乐谱还能赶在我病倒前多写几页","I hope I can finish a few more pages of the new commission before my illness stops me."]],"儿童时期登台演奏及作曲，成年后离开萨尔茨堡任职，在维也纳创作歌剧与协奏曲。","https://mozarteum.at/en/wolfgang-amade-mozart"],
 };
+Object.assign(HISTORICAL_PROFILES, MEME_PROFILES);
 const historicalProfile = id => Object.hasOwn(HISTORICAL_PROFILES, id) ? HISTORICAL_PROFILES[id] : null;
 const historicalProfileWishes = new Map();
 for (const [,,,wishes] of Object.values(HISTORICAL_PROFILES)) {
@@ -2794,7 +2803,7 @@ function historicalIdentity(row){
     category:HISTORICAL_CATEGORIES[categoryIndex],categoryIndex,title:plainTitle(title),originalName,qid,country,birthDetail,birthDay,deathDetail,looksEstimate,happyEstimate,
     occupation:HISTORICAL_OCCUPATIONS.get(id),
   };
-  historical.tags=curatedTalents(HISTORICAL_EDITORIAL_TALENTS[id])
+  historical.tags=curatedTalents(HISTORICAL_EDITORIAL_TALENTS[id]??historicalProfile(id)?.[2]??[])
     .sort((a,b)=>a.rank-b.rank);
   // The original estimates still feed the six-attribute model for legacy cards.
   historical.attributeTags=historicalProfile(id)?null:
@@ -3173,6 +3182,7 @@ const HISTORICAL_ATTRIBUTE_BASIS=[
 ];
 const FAMOUS_WARRIORS=new Set(['项羽','吕布','关羽','张飞','赵云','马超','典韦','许褚','李存孝','霍去病','李广','薛仁贵','尉迟恭','秦琼','岳飞','常遇春','斯巴达克斯','列奥尼达一世','阿喀琉斯','亚历山大大帝','理查一世','汉尼拔','冉闵','高长恭','罗成','杨再兴','戚继光','宫本武藏','本多忠胜','真田幸村','源义经','乙支文德','西莫·海耶','萨拉丁','贝尔特朗·杜·盖克兰','威廉·华莱士','罗伯特一世','贞德','圣女贞德','图帕克·阿马鲁']);
 function historicalCardTarget(id,merit){
+  if(MEME_SCORE.has(id))return memeTargetX(id);
   if(id===CHIANG_ID)return SCORE_A*SCORE_Q**6.2;
   if(id===BUFFETT_ID)return SCORE_A*SCORE_Q**6.9;
   const count=HISTORICAL_FAME_ORDER.length,order=HISTORICAL_FAME_INDEX.get(id)??count;
@@ -4519,11 +4529,11 @@ const FOILS={
   purple:[['#e2c8ff','#9a63ee','#4a1ba6','#b488fa','#ecd8ff','#7038d0'],'#2a0d5e'],
   gold:[['#ffe9a0','#eab53a','#a66a08','#f2cc5e','#ffefb8','#c98a18'],'#4a2c05'],
 };
-const JEWEL_PACKS=new Set(['superRare','mega','gold']);
+const JEWEL_PACKS=new Set(['superRare','mega','gold','meme']);
 function packLook(key){
   const name=String(key).split(':')[0],kind=packKind(key),base=name!=='superRare'&&name.endsWith('Rare')?name.slice(0,-4):name;
   const family=kind.famous?'famous':SYMBOL_PACKS.has(name)?'symbol':PACK_ART[base]?'nation':ERA_ART[base]?'era':JEWEL_PACKS.has(name)?'jewel':'globe';
-  const foil=kind.famous?kind.shelf:name==='gold'?'gold':name==='superRare'||name==='mega'?'purple':kind.shelf==='blue'?'blue':null;
+  const foil=kind.famous?kind.shelf:name==='gold'?'gold':name==='superRare'||name==='mega'||name==='meme'?'purple':kind.shelf==='blue'?'blue':null;
   return {name,base,kind,family,foil};
 }
 const packSpin=key=>{const look=packLook(key);return look.family==='symbol'?-999:look.family!=='globe'?-2000:look.kind.lon===null?-99:look.kind.lon*Math.PI/180;};
@@ -4653,6 +4663,17 @@ function paintJewel(ctx,name){
     const P=[[cx-10,cy-16],[cx+10,cy-16],[cx+20,cy-5],[cx,cy+20],[cx-20,cy-5]],F=[['#ffffff','#d9b8ff',[0,1,5]],['#c79bff','#8a4df0',[1,2,5]],['#9a5cf5','#5a22c0',[2,3,5]],['#b98cff','#6a30d0',[3,4,5]],['#f1e2ff','#b98cff',[4,0,5]]],Q=[...P,[cx,cy-5]];
     for(const [a,b,idx] of F){const g=ctx.createLinearGradient(cx-20,cy-16,cx+20,cy+20);g.addColorStop(0,a);g.addColorStop(1,b);ctx.fillStyle=g;ctx.beginPath();idx.forEach((i,k)=>k?ctx.lineTo(...Q[i]):ctx.moveTo(...Q[i]));ctx.closePath();ctx.fill();}
     ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=.5;ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.stroke();
+  }else if(name==='meme'){ // Internet Meme Pack: neon pixel speech-star & hashtag badge
+    ctx.save();
+    ctx.fillStyle='rgba(24,10,56,.65)';ctx.beginPath();ctx.roundRect(cx-19,cy-15,38,24,6);ctx.fill();
+    ctx.strokeStyle='#ebd4ff';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx-7,cy+9);ctx.lineTo(cx-13,cy+17);ctx.lineTo(cx+1,cy+9);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.font='800 18px Archive,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    const g=ctx.createLinearGradient(cx-12,cy-10,cx+12,cy+6);g.addColorStop(0,'#fff7d6');g.addColorStop(.5,'#ff9ce3');g.addColorStop(1,'#8fe8ff');
+    ctx.fillStyle=g;ctx.fillText('#梗',cx,cy-2.5);
+    ctx.fillStyle='#ffe89c';
+    for(const [sx,sy,sr] of [[cx-15,cy-12,2.2],[cx+15,cy+12,2.4],[cx+16,cy-11,1.6]]){ctx.beginPath();ctx.arc(sx,sy,sr,0,TAU);ctx.fill();}
+    ctx.restore();
   }else{ // ten cards: a fan and the number
     for(const [a,c] of [[-.42,'#8a55e0'],[-.14,'#b888f8'],[.14,'#d9b8ff'],[.42,'#f7e8ff']]){ctx.save();ctx.translate(cx,cy+16);ctx.rotate(a);ctx.fillStyle=c;ctx.strokeStyle='#2a0d5e';ctx.lineWidth=.6;ctx.beginPath();ctx.roundRect(-7,-33,14,20,1.6);ctx.fill();ctx.stroke();ctx.restore();}
     ctx.font='750 17px Archive,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=2.4;ctx.strokeStyle='#1e0b45';ctx.strokeText('×10',cx,cy+10);ctx.fillStyle='#ffe9a0';ctx.fillText('×10',cx,cy+10);ctx.textAlign='left';ctx.textBaseline='alphabetic';
@@ -5554,6 +5575,7 @@ PACK_KINDS.medieval={name:'中世纪包',groups:null,weights:BASE_CARD_WEIGHTS,l
 PACK_KINDS.earlymodern={name:'近代包',groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'americas',filter:{from:1500,to:1900},shelf:'normal'};
 PACK_KINDS.modern={name:'现代包',groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'oceania',filter:{from:1900,to:null},shelf:'normal'};
 PACK_KINDS.superRare={name:'超稀有包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple'};
+PACK_KINDS.meme={name:'网络迷因包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple',curated:true,filter:{ids:MEME_IDS}};
 PACK_KINDS.mega={name:'超大稀有包',groups:null,weights:[0,500,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 // Themed packs: a filter on the person as they are on the card (age, sex, an attribute, a trade).
 {const themed=(key,name,filter)=>{PACK_KINDS[key]={name,groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'base',filter,shelf:'normal'};},attr=i=>p=>p.attributes[i].score>=85;
@@ -6164,7 +6186,7 @@ function load(){
     if(raw.baseLimited!==true)packs['base:1']=BASE_START; // the basic pack used to be endless: every player starts the limited version with ten
     const currentPack=validPackKey(raw.currentPack)&&packs[raw.currentPack]?raw.currentPack:(Object.keys(packs)[0]??'base:1');
     const rm=raw.market,str=v=>typeof v==='string'?v.slice(0,24):'';
-    const market=rm&&Array.isArray(rm.offers)&&rm.offers.length===6&&rm.offers.every(validPackKey)?{slot:str(rm.slot),offers:rm.offers.slice(),claimed:Array.isArray(rm.claimed)?rm.claimed.filter(i=>Number.isInteger(i)&&i>=0&&i<6):[],goldClaimLevel:readGoldClaimLevel(rm),groupClaimLevel:readGroupClaimLevel(rm),baseAt:Number.isFinite(rm.baseAt)?rm.baseAt:0}:null;
+    const market=rm&&Array.isArray(rm.offers)&&rm.offers.length===6&&rm.offers.every(validPackKey)?{slot:str(rm.slot),offers:rm.offers.slice(),claimed:Array.isArray(rm.claimed)?rm.claimed.filter(i=>Number.isInteger(i)&&i>=0&&i<6):[],goldClaimLevel:readGoldClaimLevel(rm),groupClaimLevel:readGroupClaimLevel(rm),memeClaimLevel:readMemeClaimLevel(rm),baseAt:Number.isFinite(rm.baseAt)?rm.baseAt:0}:null;
     const rt=raw.trophy,cnt=v=>Number.isSafeInteger(v)&&v>=0?v:0,cmap=(o,max)=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([k,v])=>k.length<12&&Number.isSafeInteger(v)&&v>=0&&v<max).slice(0,80));
     const trophy=rt&&typeof rt==='object'?{seen:cmap(rt.seen,20),n:rt.n&&typeof rt.n==='object'?cmap(rt.n,1e9):null,legacy:rt.n?undefined:{market:cnt(rt.market),gifts:cnt(rt.gifts),ads:cnt(rt.ads),streak:cnt(rt.streak)},kinds:Array.isArray(rt.kinds)?rt.kinds.filter(k=>typeof k==='string'&&!!PACK_KINDS[k]).slice(0,200):[],day:typeof rt.day==='string'?rt.day.slice(0,12):''}:null;
     const level=raw.level&&Number.isSafeInteger(raw.level.lv)&&raw.level.lv>=1&&Number.isInteger(raw.level.charge)&&raw.level.charge>=0&&raw.level.charge<10?{lv:raw.level.lv,charge:raw.level.charge,tints:Array.isArray(raw.level.tints)?raw.level.tints.slice(0,raw.level.charge).map(t=>Math.max(0,Math.min(4,t|0))):[]}:{lv:1,charge:0,tints:[]};
@@ -7382,6 +7404,7 @@ function tearPoint(){
 // Country and era packs: anyone born there (or then), at the pack's odds.
 // Exact duplicates are skipped, but the same person at a different age can still appear.
 function filterAccepts(f,identity){
+  if(f.ids&&!f.ids.has(identity.id))return false;
   if(f.from!==undefined&&(f.from!==null&&identity.birth<f.from||f.to!==null&&identity.birth>=f.to))return false;
   if(f.countries&&!identity.historical){if(!f.countries.includes(nationOf(identity)))return false;} // ordinary people belong to the country on their card
   else{
@@ -7400,14 +7423,20 @@ function filterAges(f,identity,many){
 function drawFiltered(kind,weights,lv,keepUR){
   const f=kind.filter,owned=ownedHistoricalStages(save.keys),fits=p=>!f.test||f.test(p),tries=f.test||f.age?9000:60000;
   for(let tier=rollCardTier(weights);tier>=0;tier--){
-    if(tier===4||tier===3&&Math.random()<.05){ // famous people who fit the pack
-      const pool=HISTORICAL_ROWS.filter(row=>f.countries?f.countries.includes(row[11]):filterAccepts({...f,profiles:null,places:null},identityOf(row[0])));
-      for(let n=0;n<40&&pool.length;n++){
+    if(kind.curated||tier===4||tier===3&&Math.random()<.05){ // curated meme pack or famous people who fit the pack
+      const pool=HISTORICAL_ROWS.filter(row=>(!kind.curated||memeTierOf(row[0])===tier)&&(f.countries?f.countries.includes(row[11]):filterAccepts({...f,profiles:null,places:null},identityOf(row[0]))));
+      for(let n=0;n<(kind.curated?80:40)&&pool.length;n++){
         const identity=identityOf(pool[Math.floor(Math.random()*pool.length)][0]);
         const p=snapshot(identity,filterAges(f,identity,false)[0]);
         if(p.tier===tier&&fits(p)&&!owned.has(personKey(p)))return p;
       }
+      if(kind.curated&&pool.length){
+        const identity=identityOf(pool[Math.floor(Math.random()*pool.length)][0]);
+        const p=snapshot(identity,filterAges(f,identity,false)[0]);
+        if(p.tier===tier&&fits(p))return p;
+      }
     }
+    if(kind.curated)continue;
     const block=GIFT_BLOCKS.find(([t])=>t===tier);
     for(let n=0;n<tries;n++){
       const id=block?giftId(giftSlotAt(tier,Math.random())):1+Math.floor(Math.random()*TOTAL),identity=identityOf(id);
@@ -8532,19 +8561,21 @@ function restock(market){
 }
 function marketState(now=Date.now()){
   const slot=slotKey(now);
-  const m=save.market??={slot:'',offers:[],claimed:[],goldClaimLevel:0,groupClaimLevel:0,baseAt:0};
+  const m=save.market??={slot:'',offers:[],claimed:[],goldClaimLevel:0,groupClaimLevel:0,memeClaimLevel:0,baseAt:0};
   if(!Number.isSafeInteger(m.groupClaimLevel)||m.groupClaimLevel<0)m.groupClaimLevel=0;
+  if(!Number.isSafeInteger(m.memeClaimLevel)||m.memeClaimLevel<0)m.memeClaimLevel=0;
   if(m.slot!==slot||m.offers.length!==6){m.slot=slot;restock(m);storeSave();}
   return m;
 }
 
 const goldTaken=m=>save.level.lv<goldNeed(m);
 const groupTaken=m=>save.level.lv<groupNeed(m);
+const memeTaken=m=>save.level.lv<memeNeed(m);
 function groupCardCount(){return cloudMode?[...cloudCards.values()].filter(p=>!p.withdrawn).length:save.groupRoster?.length||0;}
 function groupPoolNote(){return cloudMode&&activeHooks.cloud.getSnapshot().poolStale?' · 缓存卡池':'';}
 
 function updateMarketDot(){
-  const m=marketState(),free=(goldTaken(m)?0:1)+(groupTaken(m)?0:1)+(baseLeft(m)?0:1)+m.offers.length-m.claimed.length,button=byId('marketButton');
+  const m=marketState(),free=(goldTaken(m)?0:1)+(groupTaken(m)?0:1)+(memeTaken(m)?0:1)+(baseLeft(m)?0:1)+m.offers.length-m.claimed.length,button=byId('marketButton');
   let badge=button.querySelector('.entry-badge');
   if(!badge){badge=document.createElement('i');badge.className='entry-badge';button.querySelector('.entry-icon').appendChild(badge);}
   badge.textContent=free;badge.hidden=!free;button.classList.toggle('nudge',free>0);
@@ -8572,19 +8603,20 @@ function renderBaseOffer(){
   mountMiniPack(box.querySelector('canvas'),BASE_GIFT,1.1,.05);
 }
 function renderMarket(state=marketState()){
-  const gold=goldTaken(state),grp=groupTaken(state),gCount=groupCardCount(),free=byId('marketFree'),grid=byId('marketGrid');
+  const gold=goldTaken(state),grp=groupTaken(state),meme=memeTaken(state),gCount=groupCardCount(),mCount=MEME_IDS.size,free=byId('marketFree'),grid=byId('marketGrid');
   free.querySelectorAll('canvas').forEach(unmountMiniPack);
   grid.querySelectorAll('canvas').forEach(unmountMiniPack);
-  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
+  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free meme-free${meme?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_MEME_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_MEME_FREE).name}</div><span class="group-ltd-tag">特殊</span></div><span class="group-pool-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${mCount}</b> 张</span></div><p class="market-timer free-timer" id="memeFreeTimer">${memeNeed(state)}级可免费领取</p><button type="button" class="claim" data-meme-free ${meme?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
   const freeCanvases=free.querySelectorAll('canvas');
   if(freeCanvases[0])mountMiniPack(freeCanvases[0],MARKET_FREE,.4,-.05);
   if(freeCanvases[1])mountMiniPack(freeCanvases[1],MARKET_GROUP_FREE,.8,.05);
+  if(freeCanvases[2])mountMiniPack(freeCanvases[2],MARKET_MEME_FREE,1.2,-.04);
   renderBaseOffer();
   grid.dataset.slot=state.slot;
   grid.innerHTML=state.offers.map((key,i)=>{
     const taken=state.claimed.includes(i),kind=packKind(key);
-    const poolTag=kind.group?`<span class="offer-pool-tag">包内 ${gCount} 张</span>`:'';
-    return `<div class="offer shelf-${shelfOf(key)}${kind.famous?' famous-offer':''}${kind.group?' group-offer':''}${taken?' taken':''}" style="--i:${i}"><div class="offer-pack"><canvas data-mini="${key}" aria-hidden="true"></canvas></div><div class="offer-name">${kind.name}</div>${poolTag}<button type="button" class="claim" data-claim="${i}" ${taken?'disabled':''}>${taken?'已领取':'领取'}</button></div>`;
+    const poolTag=kind.group?`<span class="offer-pool-tag">包内 ${gCount} 张</span>`:kind.curated?`<span class="offer-pool-tag">包内 ${mCount} 张</span>`:'';
+    return `<div class="offer shelf-${shelfOf(key)}${kind.famous?' famous-offer':''}${kind.group?' group-offer':''}${kind.curated?' meme-offer':''}${taken?' taken':''}" style="--i:${i}"><div class="offer-pack"><canvas data-mini="${key}" aria-hidden="true"></canvas></div><div class="offer-name">${kind.name}</div>${poolTag}<button type="button" class="claim" data-claim="${i}" ${taken?'disabled':''}>${taken?'已领取':'领取'}</button></div>`;
   }).join('');
   grid.querySelectorAll('[data-mini]').forEach((c,i)=>mountMiniPack(c,c.dataset.mini,i*1.3,i%2?.06:-.06));
   tickMarket();
@@ -8629,6 +8661,22 @@ function claimGroupPack(button,state){
   },520);
   updateMarketDot();
 }
+function claimMemePack(button,state){
+  if(memeTaken(state))return;
+  state.memeClaimLevel=memeNeed(state);
+  save.packs[MARKET_MEME_FREE]=(save.packs[MARKET_MEME_FREE]??0)+1;
+  storeSave();sfx('claim');trophyBump('market');
+  const offer=animateMarketClaim(button,SHELF_TIER.purple);
+  button.disabled=true;
+  byId('memeFreeTimer').textContent=memeNeed(state)+'级可免费领取';
+  setTimeout(()=>{
+    offer.classList.remove('claiming');
+    const locked=memeTaken(state);
+    offer.classList.toggle('locked',locked);
+    button.disabled=locked;
+  },520);
+  updateMarketDot();
+}
 function showMarket(){
   if(opening||chestBusy||screen==='market')return;
   sfx('nav');renderMarket();show('market');
@@ -8637,11 +8685,12 @@ function showMarket(){
 byId('marketButton').addEventListener('click',showMarket);
 byId('marketView').addEventListener('click',event=>{
   if(event.target.closest('[data-open-group]')){sfx('nav');openGroupView();return;}
-  const button=event.target.closest('[data-claim],[data-free],[data-group-free],[data-base]');
+  const button=event.target.closest('[data-claim],[data-free],[data-group-free],[data-meme-free],[data-base]');
   if(!button||button.disabled)return;
   const state=marketState();
   if('free' in button.dataset){claimGoldPack(button,state);return;}
   if('groupFree' in button.dataset){claimGroupPack(button,state);return;}
+  if('memeFree' in button.dataset){claimMemePack(button,state);return;}
   if('base' in button.dataset){
     if(baseLeft(state))return;
     state.baseAt=Date.now();save.packs[BASE_GIFT]=(save.packs[BASE_GIFT]??0)+BASE_GIFT_N;
@@ -10124,6 +10173,7 @@ for(const [locale,[title,...wishes]] of Object.entries({"en":["Investor","I want
     else words[wish]=wishes[i];
   });
 }
+if(I18N.en?.words)Object.assign(I18N.en.words,MEME_EN_WORDS);
 /* ---------- 问卷与像素工坊状态机 ---------- */
 function cloudGroupError(error){
   const el=byId('grpError');if(el)el.textContent=error?.message||'修改未完成，草稿已保留';

@@ -493,6 +493,20 @@ html.tab-layout #frame>main>section:not(#homeView){flex-shrink:0;padding-top:12p
 .offer-pool-tag{position:absolute;top:6px;right:6px;z-index:3;display:inline-flex;align-items:center;gap:2px;padding:1.5px 6px;border-radius:99px;font-size:9px;font-weight:800;letter-spacing:.03em;font-variant-numeric:tabular-nums;pointer-events:none;
   color:#ffe9ad;background:#100b22c4;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);box-shadow:inset 0 0 0 1px #f3cf7a75,0 2px 6px #07041288}
 .offer.group-offer.taken .offer-pool-tag{opacity:.5}
+.offer.free.meme-free{--a:#d0adff;--lamp:#b77dff88;--badge-outline:#1b0f36;
+  background:radial-gradient(95% 110% at 14% 12%,#e1b8ff30 0%,transparent 52%),radial-gradient(90% 90% at 92% 88%,#63b8ff28 0%,transparent 58%),linear-gradient(148deg,#3b1d70 0%,#2b1457 42%,#190d38 78%,#120829 100%);
+  box-shadow:inset 0 0 0 1px #d7b7ffcc,inset 0 1px 0 1px #ffffff45,0 16px 26px -14px #1f0d45dd}
+.offer.free.meme-free .offer-pack{position:relative;filter:drop-shadow(0 8px 14px #0e0622cc)}
+.offer.free.meme-free .offer-name{font-size:18px;letter-spacing:.16em;margin:0;
+  background:linear-gradient(100deg,#ffffff 0%,#ebd9ff 52%,#cfa8ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.offer.free.meme-free .group-ltd-tag{color:#f2e4ff;background:linear-gradient(180deg,#7040c4cc,#3c1d78cc);box-shadow:inset 0 0 0 1px #d7b7ff88}
+.offer.free.meme-free .group-pool-pill{color:#efe0ff;background:#160a308c;box-shadow:inset 0 0 0 1px #d7b7ff66,0 2px 6px #0c051c55}
+.offer.free.meme-free .group-pool-pill svg{color:#d7b7ff}
+.offer.free.meme-free .group-pool-pill b{color:#ffffff}
+.offer.free.meme-free .free-timer{color:#e6d0ff}
+.offer.free.meme-free .claim{color:#230d4a;background:linear-gradient(108deg,#d2afff 0%,#f5e9ff 46%,#c292ff 100%);box-shadow:inset 0 1px 0 #fff9,0 6px 14px -8px #a564ff99}
+.offer.free.meme-free.locked .claim{background:#ffffff1f;color:#ffffff8c;box-shadow:none}
+.offer.meme-offer .offer-pool-tag{color:#f3e5ff;box-shadow:inset 0 0 0 1px #d7b7ff75,0 2px 6px #0a041888}
 @media(max-width:390px){
   .offer.free.group-free{padding:12px 13px;gap:12px}
   .offer.free.group-free .offer-pack{width:78px}

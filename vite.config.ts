@@ -19,7 +19,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) return 'vendor-react';
-          if (id.includes('/src/data/historical-data')) return 'data-historical';
+          if (id.includes('/src/data/historical-data') || id.includes('/src/data/meme-data')) return 'data-historical';
           if (id.includes('/src/data/i18n-data')) return 'data-i18n';
           if (id.includes('/src/engine/')) return 'game-engine';
           return undefined;
