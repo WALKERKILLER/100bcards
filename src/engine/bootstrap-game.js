@@ -6228,7 +6228,14 @@ function storeSave(){
 function captureCloudSave(){
   const local=new Map((save.localGroupCards||[]).map(p=>[p.id,p]));
   for(const p of computeGroupCards(activeGroupRoster()).values())local.set(p.id,publicProjection(p));
-  return cleanSave({...save,localGroupCards:[...local.values()]});
+  const tierCounts=[0,0,0,0,0];
+  if(typeof tierOf==='function'){
+    for(const key of save.keys||[]){
+      const t=tierOf(key);
+      if(t>=0&&t<5)tierCounts[t]++;
+    }
+  }
+  return cleanSave({...save,localGroupCards:[...local.values()],tierCounts});
 }
 const LEVEL_START=[40000,10000,400,20,1],LEVEL_FULL=BASE_CARD_WEIGHTS.slice(),LEVEL_REFERENCE=100,LEVEL_CELLS=10,LEVEL_CHARGE=[1,2,5,10,50];
 function originalLevelWeights(lv){

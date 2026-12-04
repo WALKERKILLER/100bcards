@@ -1,6 +1,7 @@
 import { GroupSummonOverlay } from './GroupSummonOverlay';
 import { MultiCeremonyOverlay } from './MultiCeremonyOverlay';
 import { AccountPanel } from './AccountPanel';
+import { LeaderboardPanel } from './LeaderboardPanel';
 
 const STAR_PATH_SMALL = 'M8 1 9.9 6.1 15 8 9.9 9.9 8 15 6.1 9.9 1 8 6.1 6.1Z';
 const STAR_PATH_SINGLE = 'M8 1.2 9.9 6.1 14.8 8 9.9 9.9 8 14.8 6.1 9.9 1.2 8 6.1 6.1Z';
@@ -23,13 +24,16 @@ export function GameShell() {
       <div className="frame" id="frame">
         <header className="topbar">
           <AccountPanel />
-          <button type="button" className="group-entry-btn" id="groupEntryButton" aria-label="群友限定问卷">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d={STAR_PATH_SMALL} fill="currentColor" />
-            </svg>
-            <span id="groupEntryLabel">录入群友</span>
-            <i id="groupEntryCount" hidden>0</i>
-          </button>
+          <div className="topbar-actions">
+            <LeaderboardPanel />
+            <button type="button" className="group-entry-btn" id="groupEntryButton" aria-label="群友限定问卷">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d={STAR_PATH_SMALL} fill="currentColor" />
+              </svg>
+              <span id="groupEntryLabel">录入群友</span>
+              <i id="groupEntryCount" hidden>0</i>
+            </button>
+          </div>
           <nav className="tools" aria-label="游戏菜单">
             <button type="button" className="icon-button" id="soundButton" aria-label="关闭音效" title="关闭音效" />
           </nav>

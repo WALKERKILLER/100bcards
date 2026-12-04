@@ -921,3 +921,858 @@
   .cloud-account-btn { max-width: 144px; padding: 0 7px 0 8px; gap: 5px; }
   .cloud-account-btn > small { font-size: 9px; padding: 2px 5px; }
 }
+
+/* ---------- 顶栏右侧动作组 & 等级排行榜 ---------- */
+.topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+.lb-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  border: 1px solid #d5c4a3;
+  border-radius: 99px;
+  font: 750 11.5px/1 Archive, system-ui, sans-serif;
+  letter-spacing: .08em;
+  color: var(--ink);
+  background: linear-gradient(180deg, #fffdf9, #f3ebda);
+  box-shadow: 0 2px 0 #cfc0a4, 0 8px 16px -10px #3a2a1a55, inset 0 1px 0 #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .14s var(--ease), border-color .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.lb-entry-btn svg {
+  width: 13px;
+  height: 13px;
+  color: var(--gold2);
+  flex: none;
+}
+.lb-entry-btn:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .lb-entry-btn:hover { border-color: #b78838; transform: translateY(-1px); }
+}
+
+.lb-dialog {
+  width: min(92vw, 620px);
+  max-height: min(88dvh, 760px);
+}
+.lb-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lb-refresh-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #e0d3ba;
+  background: #fffdf8;
+  color: #6b5b40;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 0 #d4c5aa, inset 0 1px 0 #fff;
+  transition: background .16s, color .16s, border-color .16s, transform .12s;
+}
+.lb-refresh-btn svg { width: 14px; height: 14px; }
+.lb-refresh-btn.spinning svg { animation: lb-spin .8s linear infinite; }
+@keyframes lb-spin { to { transform: rotate(360deg); } }
+.lb-refresh-btn:active { transform: scale(.93); }
+@media (hover: hover) {
+  .lb-refresh-btn:not(:disabled):hover { background: #fff; color: var(--ink); border-color: #b78838; }
+}
+.lb-refresh-btn:disabled { opacity: .65; cursor: default; }
+
+.lb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 18px;
+}
+.lb-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: .08em;
+  color: var(--dim);
+}
+
+/* 骨架加载态 */
+.lb-loading { display: flex; flex-direction: column; gap: 14px; }
+.lb-skel-podium {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  align-items: end;
+  gap: 10px;
+}
+.lb-skel-podium span {
+  display: block;
+  height: 168px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #efe7d8 25%, #f9f4ea 50%, #efe7d8 75%);
+  background-size: 200% 100%;
+  animation: lb-shimmer 1.4s ease-in-out infinite;
+}
+.lb-skel-podium span.tall { height: 204px; }
+.lb-skel-rows { display: flex; flex-direction: column; gap: 8px; }
+.lb-skel-rows span {
+  display: block;
+  height: 54px;
+  border-radius: 13px;
+  background: linear-gradient(90deg, #efe7d8 25%, #f9f4ea 50%, #efe7d8 75%);
+  background-size: 200% 100%;
+  animation: lb-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes lb-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ---------- 前三名创意领奖台（锻金 / 银印 / 赤铜立体台座） ---------- */
+.lb-podium {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+  padding: 6px 2px 2px;
+}
+.lb-podium.count-1 {
+  grid-template-columns: minmax(0, 236px);
+  justify-content: center;
+}
+.lb-podium.count-2 {
+  grid-template-columns: repeat(2, minmax(0, 210px));
+  justify-content: center;
+  gap: 14px;
+}
+
+.lb-podium-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lb-podium-slot.rank-2 { margin-top: 16px; }
+.lb-podium-slot.rank-3 { margin-top: 24px; }
+
+.lb-plaque {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 14px 10px 12px;
+  border-radius: 16px 16px 6px 6px;
+  border: 1px solid #d8c8aa;
+  background: linear-gradient(180deg, #fffdf9, #f5ecdc);
+  box-shadow: 0 12px 22px -14px #3a2a1a66, inset 0 1.5px 0 #fff;
+  cursor: pointer;
+  transition: transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .lb-plaque:hover { transform: translateY(-2px); }
+}
+.lb-podium-slot.is-selected .lb-plaque {
+  border-color: #9e6514;
+  box-shadow: 0 0 0 2px #c9953670, 0 14px 26px -12px #8c5a1288, inset 0 1.5px 0 #fff;
+}
+.lb-podium-slot.rank-1 .lb-plaque {
+  padding: 16px 12px 14px;
+  border-color: #d49f3f;
+  background: radial-gradient(120% 72% at 50% 0%, #fffdf2 0%, #faecc8 56%, #f0d79b 100%);
+  box-shadow: 0 18px 30px -14px #b87e1e80, inset 0 0 0 1px #fff9e3aa, inset 0 1.5px 0 #fff;
+}
+.lb-podium-slot.rank-2 .lb-plaque {
+  border-color: #b4c0d4;
+  background: radial-gradient(120% 72% at 50% 0%, #ffffff 0%, #eef2f8 62%, #dfe6f2 100%);
+  box-shadow: 0 12px 22px -14px #44567566, inset 0 0 0 1px #ffffffb8, inset 0 1.5px 0 #fff;
+}
+.lb-podium-slot.rank-3 .lb-plaque {
+  border-color: #d1a279;
+  background: radial-gradient(120% 72% at 50% 0%, #fffaf4 0%, #f7e6d3 62%, #ebd1b7 100%);
+  box-shadow: 0 12px 22px -14px #7c491d66, inset 0 0 0 1px #fff5e8b0, inset 0 1.5px 0 #fff;
+}
+.lb-podium-slot.is-self .lb-plaque {
+  outline: 2px solid #b77f22;
+  outline-offset: -3px;
+}
+
+.lb-plaque-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.lb-plaque-sheen:after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -60%;
+  width: 52%;
+  background: linear-gradient(108deg, transparent 0%, #ffffff85 50%, transparent 100%);
+  transform: translateX(-110%) skewX(-18deg);
+  animation: lb-foil-sweep 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+@keyframes lb-foil-sweep {
+  0%, 58% { transform: translateX(-110%) skewX(-18deg); }
+  100% { transform: translateX(460%) skewX(-18deg); }
+}
+
+.lb-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+.lb-emblem.rank-1 svg { width: 26px; height: 18px; filter: drop-shadow(0 2px 4px #b87c1e55); }
+.lb-emblem.rank-2 svg { width: 17px; height: 17px; filter: drop-shadow(0 2px 3px #596c8c3d); }
+.lb-emblem.rank-3 svg { width: 16px; height: 16px; filter: drop-shadow(0 2px 3px #8a50223d); }
+
+.lb-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  margin-bottom: 8px;
+}
+.lb-avatar {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(145deg, #3c3159, #201933);
+  color: #f6e7c4;
+  font-weight: 800;
+  border: 2px solid #d5c4a3;
+  box-shadow: 0 4px 10px -4px #1d152a55, inset 0 1px 0 #ffffff44;
+}
+.lb-avatar.size-lg { width: 58px; height: 58px; font-size: 22px; }
+.lb-avatar.size-md { width: 48px; height: 48px; font-size: 18px; }
+.lb-avatar.size-sm { width: 34px; height: 34px; font-size: 13px; border-width: 1.5px; }
+.lb-avatar.rank-1 {
+  border-width: 2.5px;
+  border-color: #c98c24;
+  box-shadow: 0 0 0 2.5px #fff5d0, 0 8px 18px -6px #9e681180;
+  background: linear-gradient(145deg, #624212, #2b1a04);
+  color: #ffe8a6;
+}
+.lb-avatar.rank-2 {
+  border-color: #7d8eab;
+  box-shadow: 0 0 0 2px #f6f9fe, 0 6px 14px -6px #46577366;
+  background: linear-gradient(145deg, #4b5870, #232a38);
+  color: #eef3fa;
+}
+.lb-avatar.rank-3 {
+  border-color: #ad6d38;
+  box-shadow: 0 0 0 2px #fff2e4, 0 6px 14px -6px #78441a66;
+  background: linear-gradient(145deg, #6e411e, #331c0b);
+  color: #ffe2c4;
+}
+.lb-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.lb-monogram { line-height: 1; }
+
+.lb-rank-medal {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  border: 1.5px solid #fff;
+  box-shadow: 0 2px 5px #1a122040;
+}
+.lb-rank-medal.rank-1 { color: #3a2003; background: linear-gradient(180deg, #ffe9a3, #d19327); }
+.lb-rank-medal.rank-2 { color: #243044; background: linear-gradient(180deg, #ffffff, #aebbd0); }
+.lb-rank-medal.rank-3 { color: #3a1d06; background: linear-gradient(180deg, #ffdcb8, #bf7c44); }
+
+.lb-podium-name-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.lb-podium-name {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-podium-slot.rank-1 .lb-podium-name { font-size: 14.5px; color: #2b1803; }
+.lb-podium-alias {
+  max-width: 100%;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-self-tag {
+  flex: none;
+  font-style: normal;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #ffe7a0;
+  background: linear-gradient(180deg, #3d315a, #1f1833);
+}
+
+.lb-podium-level {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 7px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  background: #ffffffa8;
+  box-shadow: inset 0 0 0 1px #221b2514;
+}
+.lb-podium-level b {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.lb-podium-slot.rank-1 .lb-podium-level {
+  background: linear-gradient(180deg, #3a2b56, #201833);
+  box-shadow: inset 0 0 0 1px #f0c96f88, 0 3px 8px -3px #20183370;
+}
+.lb-podium-slot.rank-1 .lb-podium-level b { color: #ffe59e; font-size: 15px; }
+.lb-podium-slot.rank-1 .lb-podium-level small { color: #e2cfa1; }
+.lb-podium-level small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--dim);
+}
+
+/* 迷你 10 格充能条（呼应主页 .level-bar） */
+.lb-pips {
+  display: inline-grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  width: 100%;
+  max-width: 112px;
+  margin-top: 7px;
+}
+.lb-pips i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: #221b251c;
+}
+.lb-pips i.on { background: linear-gradient(180deg, #d79e3b, #a36c17); }
+.lb-pips.rank-1 i { background: #5a380824; }
+.lb-pips.rank-1 i.on { background: linear-gradient(180deg, #c7861c, #8c5409); }
+.lb-pips.rank-2 i.on { background: linear-gradient(180deg, #7f92b3, #556785); }
+.lb-pips.rank-3 i.on { background: linear-gradient(180deg, #cc8649, #965724); }
+
+.lb-podium-meta {
+  margin: 6px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #6b5b40;
+  white-space: nowrap;
+}
+.lb-podium-meta i { font-style: normal; opacity: .5; }
+
+/* 领奖台底座铭牌 */
+.lb-plinth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 0 12px 12px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .16em;
+  text-indent: .16em;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+  border-top: 0;
+}
+.lb-plinth.rank-1 {
+  height: 34px;
+  color: #ffe8a6;
+  border-color: #9e6b1d;
+  background: linear-gradient(180deg, #3c2f59 0%, #201833 100%);
+  box-shadow: inset 0 1px 0 #f3cf7a66, 0 4px 10px -6px #18102680;
+}
+.lb-plinth.rank-2 {
+  height: 26px;
+  color: #425069;
+  border-color: #b4c0d4;
+  background: linear-gradient(180deg, #dce3ef, #c8d2e3);
+  box-shadow: inset 0 1px 0 #ffffffaa;
+}
+.lb-plinth.rank-3 {
+  height: 22px;
+  color: #6b3d17;
+  border-color: #cfa179;
+  background: linear-gradient(180deg, #e7c9aa, #d5ae88);
+  box-shadow: inset 0 1px 0 #fff1e2aa;
+}
+
+/* ---------- 第四名及以后完整列表 ---------- */
+.lb-summary-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lb-ur-total-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: #7a2159;
+  background: linear-gradient(95deg, #ffe2ef, #fff2cc 32%, #d8f7e9 64%, #e5dcff);
+  box-shadow: inset 0 0 0 1px #ff4d9a55;
+}
+.lb-podium-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+  min-height: 18px;
+}
+.lb-mini-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6px;
+  border-radius: 99px;
+  font-size: 9.5px;
+  font-weight: 850;
+  line-height: 1.25;
+  letter-spacing: .03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lb-mini-badge.ur {
+  color: #7c225b;
+  background: linear-gradient(95deg, #ffe0ee, #fff1c7 35%, #d6f7e8 68%, #e9deff);
+  box-shadow: inset 0 0 0 1px #ff4d9a55;
+}
+.lb-mini-badge.ssr {
+  color: #8a4b04;
+  background: linear-gradient(180deg, #fff8de, #fde7ae);
+  box-shadow: inset 0 0 0 1px #d9941e66;
+}
+.lb-mini-badge.odds {
+  color: #5e4f38;
+  background: #ffffff99;
+  box-shadow: inset 0 0 0 1px #221b2514;
+}
+.lb-tap-hint {
+  margin: -6px 0 -4px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--dim);
+}
+
+/* ---------- 展开的玩家档案数值面板 ---------- */
+.lb-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid #dccba9;
+  background: linear-gradient(180deg, #fffdf8, #f7efe0);
+  box-shadow: inset 0 1px 0 #fff, 0 8px 18px -14px #3a2a1a66;
+  animation: lb-tel-in .2s var(--ease) both;
+}
+@keyframes lb-tel-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.lb-tel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.lb-tel-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lb-tel-title strong { font-size: 14px; font-weight: 850; color: var(--ink); }
+.lb-tel-rank { font-size: 11.5px; font-weight: 700; color: #7a5216; font-variant-numeric: tabular-nums; }
+.lb-tel-traits {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.lb-trait-pill {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #5c3c0e;
+  background: #f2e4c7;
+  box-shadow: inset 0 0 0 1px #d6be8c;
+}
+.lb-tel-close {
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid #d5c4a3;
+  background: #fffdf9;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 750;
+}
+.lb-tel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lb-tel-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 750;
+  color: #5a4a33;
+}
+.lb-tel-label-row small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.lb-spectrum {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  padding: 1.5px;
+  border-radius: 99px;
+  background: #221b2512;
+  overflow: hidden;
+}
+.lb-spectrum i {
+  display: block;
+  min-width: 4px;
+  border-radius: 99px;
+}
+.lb-spectrum i.t-N { background: #9b9384; }
+.lb-spectrum i.t-R { background: #3678e8; }
+.lb-spectrum i.t-SR { background: #884dff; }
+.lb-spectrum i.t-SSR { background: linear-gradient(90deg, #e59c24, #f7cb5e); }
+.lb-spectrum i.t-UR { background: linear-gradient(90deg, #ff4b9a, #f5b92a, #2fc08c, #4b8dff, #9c5cff); }
+
+.lb-tier-grid,
+.lb-odds-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.lb-tier-cell,
+.lb-odds-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 3px;
+  border-radius: 9px;
+  background: #fffdf9;
+  border: 1px solid #e6dac3;
+  font-variant-numeric: tabular-nums;
+}
+.lb-tier-cell.zero { opacity: .55; }
+.lb-tier-cell em,
+.lb-odds-cell em {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: .04em;
+  color: var(--dim);
+}
+.lb-tier-cell b { font-size: 13px; font-weight: 850; color: var(--ink); line-height: 1.15; }
+.lb-tier-cell small { font-size: 9.5px; font-weight: 700; color: var(--dim); }
+.lb-odds-cell b { font-size: 10.5px; font-weight: 850; color: var(--ink); }
+.lb-tier-cell.t-R, .lb-odds-cell.t-R { background: #f2f7ff; border-color: #2f7bff33; }
+.lb-tier-cell.t-R em, .lb-odds-cell.t-R em { color: #1f5ac4; }
+.lb-tier-cell.t-SR, .lb-odds-cell.t-SR { background: #f6f1ff; border-color: #8b4dff38; }
+.lb-tier-cell.t-SR em, .lb-odds-cell.t-SR em { color: #672fc7; }
+.lb-tier-cell.t-SSR, .lb-odds-cell.t-SSR { background: linear-gradient(180deg, #fffaf0, #fceac0); border-color: #de9b2255; }
+.lb-tier-cell.t-SSR em, .lb-odds-cell.t-SSR em { color: #965205; }
+.lb-tier-cell.t-UR, .lb-odds-cell.t-UR { background: linear-gradient(105deg, #ffe8f2, #fff6d9 38%, #e2faef 70%, #efe6ff); border-color: #ff4d9a55; }
+.lb-tier-cell.t-UR em, .lb-odds-cell.t-UR em { color: #8c2364; }
+
+.lb-tier-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 750;
+  color: #5e4f38;
+  font-variant-numeric: tabular-nums;
+}
+.lb-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+}
+.lb-stats-strip > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: #fffdf9;
+  border: 1px solid #e6dac3;
+  font-variant-numeric: tabular-nums;
+}
+.lb-stats-strip span { font-size: 10px; font-weight: 700; color: var(--dim); white-space: nowrap; }
+.lb-stats-strip b { font-size: 13px; font-weight: 850; color: var(--ink); }
+
+.lb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.lb-row-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lb-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  border: 1px solid #e6dac3;
+  background: #fffdf9;
+  box-shadow: 0 1px 0 #e6dac355, inset 0 1px 0 #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s, background .16s;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .lb-row:hover { border-color: #cbb489; }
+}
+.lb-row-wrap.is-self > .lb-row {
+  border-color: #c9953699;
+  background: linear-gradient(180deg, #fffaf0, #f7ead0);
+  box-shadow: inset 3px 0 0 #c99536, 0 4px 12px -8px #96621a55;
+}
+.lb-row-wrap.is-selected > .lb-row {
+  border-color: #b7842e;
+}
+.lb-row-caret {
+  flex: none;
+  font-size: 11px;
+  color: var(--dim);
+  transition: transform .18s var(--ease);
+}
+.lb-row-caret.open { transform: rotate(180deg); color: var(--gold2); }
+.lb-self-odds {
+  color: #7c5113;
+  font-weight: 750;
+}
+.lb-row-rank {
+  flex: none;
+  width: 26px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: #7c6b50;
+}
+.lb-row-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lb-row-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.lb-row-name-line strong {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-row-sub {
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-row-score {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.lb-row-lv {
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: #5c3a0a;
+  background: linear-gradient(180deg, #fff8e6, #f2e1bc);
+  box-shadow: inset 0 0 0 1px #d7bc86;
+}
+.lb-row-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.lb-row-progress .lb-pips {
+  width: 68px;
+  margin-top: 0;
+}
+.lb-row-charge {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+/* ---------- 底部固定「我的排名」栏 ---------- */
+.lb-self-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 20px calc(11px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e2d4ba;
+  background: linear-gradient(180deg, #faf3e4, #f0e4cc);
+  font-variant-numeric: tabular-nums;
+}
+.lb-self-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.lb-self-pos {
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 850;
+  color: #ffe7a0;
+  background: linear-gradient(180deg, #3c2f59, #1f1833);
+}
+.lb-self-sep { opacity: .4; }
+.lb-self-main strong { font-size: 14px; font-weight: 850; }
+.lb-self-main small { font-size: 11.5px; font-weight: 700; color: var(--dim); }
+.lb-self-gap {
+  font-size: 11.5px;
+  font-weight: 750;
+  color: #7c5113;
+  white-space: nowrap;
+}
+
+@media (max-width: 559px) {
+  .lb-dialog {
+    width: min(calc(100vw - 14px), 480px);
+    max-height: 90dvh;
+  }
+  .lb-podium { gap: 6px; padding: 4px 0 0; }
+  .lb-podium-slot.rank-2 { margin-top: 16px; }
+  .lb-podium-slot.rank-3 { margin-top: 22px; }
+  .lb-plaque { padding: 10px 5px 9px; border-radius: 14px 14px 5px 5px; }
+  .lb-podium-slot.rank-1 .lb-plaque { padding: 13px 6px 11px; }
+  .lb-avatar.size-lg { width: 48px; height: 48px; font-size: 18px; }
+  .lb-avatar.size-md { width: 38px; height: 38px; font-size: 14px; }
+  .lb-podium-name { font-size: 11.5px; }
+  .lb-podium-slot.rank-1 .lb-podium-name { font-size: 12.5px; }
+  .lb-podium-level { padding: 2px 6px; gap: 3px; }
+  .lb-podium-level b { font-size: 12px; }
+  .lb-podium-slot.rank-1 .lb-podium-level b { font-size: 13px; }
+  .lb-podium-chips { flex-wrap: nowrap; gap: 2px; max-width: 100%; }
+  .lb-podium-chips .lb-mini-badge { padding: 1px 4px; font-size: 8.5px; }
+  .lb-podium-meta { flex-direction: column; gap: 1px; font-size: 9.5px; line-height: 1.25; }
+  .lb-podium-meta i { display: none; }
+  .lb-plinth { font-size: 9.5px; }
+  .lb-plinth.rank-1 { height: 28px; }
+  .lb-plinth.rank-2 { height: 22px; }
+  .lb-plinth.rank-3 { height: 18px; }
+  .lb-row { padding: 8px 10px; gap: 8px; }
+  .lb-row-rank { width: 22px; font-size: 12px; }
+  .lb-row-name-line { flex-wrap: wrap; row-gap: 3px; }
+  .lb-row-name-line strong { flex: 0 1 auto; max-width: 100%; }
+  .lb-row-progress .lb-pips { display: none; }
+  .lb-telemetry { padding: 11px 10px; gap: 9px; }
+  .lb-odds-cell b { font-size: 9.5px; }
+  .lb-stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lb-self-bar { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .lb-self-odds { display: none; }
+}
+@media (max-width: 420px) {
+  .topbar-actions { gap: 5px; }
+  .lb-entry-btn { padding: 0 8px 0 7px; gap: 4px; font-size: 11px; }
+  .group-entry-btn { padding: 0 9px 0 8px; gap: 4px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-plaque-sheen:after,
+  .lb-refresh-btn.spinning svg,
+  .lb-skel-podium span,
+  .lb-skel-rows span { animation: none !important; }
+}

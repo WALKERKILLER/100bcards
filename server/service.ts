@@ -3,6 +3,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { cleanSave, emptyDraft, publicProjection, validateDraft, object, withdrawnGroupCard, type GroupDraft, type OwnCard, type PublicCard } from '../src/core/cloud-contract';
 import { computeGroupCardsPure, hashNormal, strHash32 } from '../src/core/group-psychometrics';
 import { groupScoringDeps } from '../src/core/group-scoring';
+import { levelOdds } from '../src/core/level-odds';
 import { GROUP_ABILITIES, GROUP_ID_BASE } from '../src/data/group-questions';
 import { BASE_ABILITIES } from '../src/data/abilities.js';
 import { conflict, DomainError } from './db';
@@ -237,6 +238,9 @@ export class Service {
         if (isNew) {
           ownedSet.add(key);
           payload.keys.push(key);
+          if (Array.isArray(payload.tierCounts) && payload.tierCounts.length === 5 && chosen.tier >= 0 && chosen.tier < 5) {
+            payload.tierCounts[chosen.tier] = (Number(payload.tierCounts[chosen.tier]) || 0) + 1;
+          }
           addedAny = true;
         }
         drawn.push({ card: chosen, isNew, tagsResolved: resolveTagNames(chosen) });
@@ -268,6 +272,170 @@ export class Service {
         drawn,
       };
     }).immediate();
+  }
+  leaderboard(viewerId: string) {
+    const rows = this.db.prepare(`
+      SELECT
+        ua.user_id,
+        ua.username,
+        ps.payload,
+        ps.deleted,
+        qb.qq AS bound_qq,
+        qb.bound_at AS qq_bound_at,
+        gc.card AS group_card
+      FROM user_accounts ua
+      LEFT JOIN player_saves ps ON ps.owner_id = ua.user_id
+      LEFT JOIN user_qq_bindings qb ON qb.user_id = ua.user_id
+      LEFT JOIN group_members gm ON gm.owner_id = ua.user_id AND gm.published = 1
+      LEFT JOIN group_cards gc ON gc.uid = gm.uid
+    `).all() as Array<{
+      user_id: string;
+      username: string;
+      payload: string | null;
+      deleted: number | null;
+      bound_qq: string | null;
+      qq_bound_at: number | null;
+      group_card: string | null;
+    }>;
+
+    const groupTierById = new Map<number, number>();
+    for (const r of this.db.prepare('SELECT card FROM group_cards').all() as Array<{ card: string }>) {
+      try {
+        const c = JSON.parse(r.card);
+        if (Number.isInteger(c?.id) && Number.isInteger(c?.tier) && c.tier >= 0 && c.tier <= 4) {
+          groupTierById.set(c.id, c.tier);
+        }
+      } catch {}
+    }
+    const UR_STEPS = [1, 3, 6];
+    const SSR_STEPS = [1, 5, 15, 25];
+
+    const entries = rows.map(row => {
+      let save: any = null;
+      if (row.payload && !row.deleted) {
+        try { save = JSON.parse(row.payload); } catch { save = null; }
+      }
+      const rawLv = save?.level?.lv;
+      const rawCharge = save?.level?.charge;
+      const level = Number.isSafeInteger(rawLv) && rawLv >= 1 ? rawLv : 1;
+      const charge = Number.isInteger(rawCharge) && rawCharge >= 0 && rawCharge < 10 ? rawCharge : 0;
+      const keys: string[] = Array.isArray(save?.keys) ? save.keys : [];
+      const cardsCount = keys.length;
+      const draws = Number.isSafeInteger(save?.draws) && save.draws >= 0 ? save.draws : 0;
+
+      const rawTiers = save?.tierCounts;
+      const hasValidTiers =
+        Array.isArray(rawTiers) &&
+        rawTiers.length === 5 &&
+        rawTiers.every((n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0);
+
+      let tierCounts: [number, number, number, number, number] | null = null;
+      let tierCountsExact = false;
+      if (hasValidTiers) {
+        tierCounts = [rawTiers[0], rawTiers[1], rawTiers[2], rawTiers[3], rawTiers[4]];
+        tierCountsExact = true;
+      } else if (cardsCount === 0) {
+        tierCounts = [0, 0, 0, 0, 0];
+        tierCountsExact = true;
+      }
+
+      const trophySeen = save?.trophy?.seen && typeof save.trophy.seen === 'object' ? save.trophy.seen : {};
+      const trophyN = save?.trophy?.n && typeof save.trophy.n === 'object' ? save.trophy.n : {};
+      const trophiesCount = Object.values(trophySeen).reduce<number>(
+        (sum, v) => sum + (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0),
+        0,
+      );
+      const packKindsCount = Array.isArray(save?.trophy?.kinds) ? save.trophy.kinds.length : 0;
+      const hotMax = Number.isSafeInteger(trophyN.hotMax) && trophyN.hotMax >= 0 ? trophyN.hotMax : 0;
+      const dryMax = Number.isSafeInteger(trophyN.dryMax) && trophyN.dryMax >= 0 ? trophyN.dryMax : 0;
+
+      let urCount = tierCounts ? tierCounts[4] : 0;
+      let ssrCount = tierCounts ? tierCounts[3] : 0;
+      if (!tierCounts) {
+        let groupUr = 0;
+        let groupSsr = 0;
+        for (const k of keys) {
+          const id = Number(String(k).split(':')[0]);
+          const gt = groupTierById.get(id);
+          if (gt === 4) groupUr++;
+          else if (gt === 3) groupSsr++;
+        }
+        const urRung = Number.isInteger(trophySeen.ur) ? trophySeen.ur : 0;
+        const ssrRung = Number.isInteger(trophySeen.ssr) ? trophySeen.ssr : 0;
+        urCount = Math.max(groupUr, urRung > 0 ? UR_STEPS[Math.min(urRung, UR_STEPS.length) - 1] : 0);
+        ssrCount = Math.max(groupSsr, ssrRung > 0 ? SSR_STEPS[Math.min(ssrRung, SSR_STEPS.length) - 1] : 0);
+      }
+
+      let cardName: string | null = null;
+      let cardTier: number | null = null;
+      if (row.group_card) {
+        try {
+          const parsed = JSON.parse(row.group_card);
+          if (typeof parsed?.name === 'string' && parsed.name.trim()) cardName = parsed.name.trim();
+          if (Number.isInteger(parsed?.tier) && parsed.tier >= 0 && parsed.tier <= 4) cardTier = parsed.tier;
+        } catch {}
+      }
+
+      const avatarUrl = row.bound_qq
+        ? `/api/leaderboard/avatar/${encodeURIComponent(row.username)}?v=${row.qq_bound_at ?? 0}`
+        : null;
+
+      return {
+        username: row.username,
+        cardName,
+        cardTier,
+        level,
+        charge,
+        cardsCount,
+        draws,
+        tierCounts,
+        tierCountsExact,
+        urCount,
+        ssrCount,
+        odds: levelOdds(level),
+        trophiesCount,
+        packKindsCount,
+        hotMax,
+        dryMax,
+        avatarUrl,
+        isSelf: row.user_id === viewerId,
+      };
+    });
+
+    entries.sort((a, b) =>
+      (b.level - a.level)
+      || (b.charge - a.charge)
+      || (b.cardsCount - a.cardsCount)
+      || (b.draws - a.draws)
+      || a.username.toLowerCase().localeCompare(b.username.toLowerCase()),
+    );
+
+    let selfRank: number | null = null;
+    let totalUr = 0;
+    const items = entries.map((entry, idx) => {
+      const rank = idx + 1;
+      if (entry.isSelf) selfRank = rank;
+      totalUr += entry.urCount;
+      return { rank, ...entry };
+    });
+
+    return {
+      totalUsers: items.length,
+      totalUr,
+      maxLevel: items[0]?.level ?? 1,
+      selfRank,
+      updatedAt: Date.now(),
+      items,
+    };
+  }
+  lookupLeaderboardAvatarQq(username: string): string | null {
+    const row = this.db.prepare(`
+      SELECT qb.qq
+      FROM user_accounts ua
+      JOIN user_qq_bindings qb ON qb.user_id = ua.user_id
+      WHERE ua.username = ? COLLATE NOCASE
+    `).get(username) as { qq: string } | undefined;
+    return row?.qq ?? null;
   }
   prune() {
     const oldDay = cnyDayKey(Date.now() - 14 * 86400_000);

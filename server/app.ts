@@ -199,11 +199,37 @@ export function createApplication(options: ServerOptions) {
     if(result.changed)service.event(userId,'account.changed',Date.now());
     return c.json({ok:true as const},200);
   });
+  const avatarCache = new Map<string, { body: Uint8Array; contentType: string; expiresAt: number }>();
+  const fetchCachedQqAvatar = async (qq: string) => {
+    const now = Date.now();
+    const hit = avatarCache.get(qq);
+    if (hit && hit.expiresAt > now) return hit;
+    const fresh = await (options.fetchQqAvatar ?? defaultFetchQqAvatar)(qq);
+    if (avatarCache.size >= 200) {
+      for (const [k, v] of avatarCache) if (v.expiresAt <= now) avatarCache.delete(k);
+      if (avatarCache.size >= 200) avatarCache.clear();
+    }
+    const entry = { ...fresh, expiresAt: now + 10 * 60_000 };
+    avatarCache.set(qq, entry);
+    return entry;
+  };
   app.openapi(routes.qqAvatar,async c=>{
     const userId=await owner(c.req.raw);
     const profile=identity.user(userId);
     if(!profile?.qq)throw new DomainError(404,'当前账号尚未绑定 QQ');
-    const avatar=await (options.fetchQqAvatar??defaultFetchQqAvatar)(profile.qq);
+    const avatar=await fetchCachedQqAvatar(profile.qq);
+    c.header('Cache-Control','private, max-age=300');
+    return c.body(avatar.body as any,200,{'Content-Type':avatar.contentType});
+  });
+  app.openapi(routes.leaderboard,async c=>{
+    const userId=await owner(c.req.raw);
+    return c.json(service.leaderboard(userId),200);
+  });
+  app.openapi(routes.leaderboardAvatar,async c=>{
+    await owner(c.req.raw);
+    const qq=service.lookupLeaderboardAvatarQq(c.req.valid('param').username);
+    if(!qq)throw new DomainError(404,'该用户暂未绑定头像');
+    const avatar=await fetchCachedQqAvatar(qq);
     c.header('Cache-Control','private, max-age=300');
     return c.body(avatar.body as any,200,{'Content-Type':avatar.contentType});
   });

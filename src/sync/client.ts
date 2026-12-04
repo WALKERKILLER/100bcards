@@ -135,7 +135,7 @@ export class CloudClient {
   }
   attach(engine: EnginePort) {
     this.engine=engine;if(this.pool)engine.setCatalog(this.pool);
-    if(enabled&&!this.record.save)this.writeSave(engine.captureSave());
+    if(enabled&&(!this.record.save||!Array.isArray(this.record.save.tierCounts)))this.writeSave(engine.captureSave());
     if(this.record.owner!==GUEST&&this.record.seq>this.record.ackSeq&&!this.view.conflict)this.schedule();
   }
   initialSave() {return this.record.save??this.legacyInitial;}
@@ -474,6 +474,7 @@ export class CloudClient {
     localStorage.removeItem(mirrorKey(owner));localStorage.removeItem(`100bcards-engine:${owner}`);
     localStorage.setItem(ACTIVE,GUEST);location.reload();
   }
+  leaderboard = () => this.api<ApiResult<'readLeaderboard'>>('/leaderboard');
   exportData(kind:'save'|'draft'|'cloud'='save') {
     const value=kind==='draft'?this.record.draft:kind==='cloud'?this.view.conflict?.payload:this.engine?.captureSave()??this.record.save;
     const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'}));

@@ -8,7 +8,7 @@ import { EventHub } from '../events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { Service } from '../service';
 import { captchaImage } from '../captcha';
-import { BootstrapSchema, OwnSchema, PoolSchema } from '../api-schema';
+import { BootstrapSchema, LeaderboardSchema, OwnSchema, PoolSchema } from '../api-schema';
 
 const FIXTURE_PASSWORD='Synthetic-fixture-password-only';
 
@@ -359,5 +359,58 @@ describe('cloud trust and publication boundaries', () => {
     // Further draws return quota_exhausted
     const exhausted=await (await bot('/admin/bot/draw-group','POST',{qq:'22334455',count:1,dailyLimit:3})).json() as any;
     expect(exhausted).toMatchObject({status:'quota_exhausted',usedToday:3,remaining:0,drawn:[]});
+  });
+  it('ranks all registered non-guest accounts by level and progress while protecting guest and QQ privacy boundaries',async()=>{
+    const {call,login,db,app}=await fixture();
+    // Unauthenticated guests cannot read leaderboard or leaderboard avatars
+    expect((await call('/leaderboard')).status).toBe(401);
+    expect((await call('/leaderboard/avatar/rank_one')).status).toBe(401);
+
+    const u1=await login('rank_one'),u2=await login('rank_two'),u3=await login('rank_three'),u4=await login('rank_four');
+    db.prepare("INSERT INTO user_roles VALUES (?,'admin')").run(u1.boot.user.id);
+    // Save different levels & charge values (u4 intentionally has no save yet -> defaults to level 1, charge 0)
+    const putSave=(u:any,payload:any)=>call('/save','PUT',{
+      timeline:u.boot.timeline,generation:null,expectedRevision:0,schemaVersion:1,mutationId:randomUUID(),payload,
+    },u.cookie);
+    expect((await putSave(u1,{keys:['1:120','2:240','3:300'],draws:45,level:{lv:7,charge:4},tierCounts:[1,1,0,0,1],trophy:{seen:{open:1,ur:1},n:{hotMax:6,dryMax:3},kinds:['base','gold']}})).status).toBe(200);
+    expect((await putSave(u2,{keys:['1:120','2:240'],draws:30,level:{lv:7,charge:8},tierCounts:[1,0,0,1,0],trophy:{seen:{open:1,ssr:1},n:{hotMax:4,dryMax:2},kinds:['base']}})).status).toBe(200);
+    expect((await putSave(u3,{keys:['1:120'],draws:18,level:{lv:4,charge:2}})).status).toBe(200);
+
+    // Bind QQ for u2 via bot credential so avatar proxy can be verified without exposing raw QQ
+    const botToken=(await (await call('/admin/tokens','POST',{label:'lb-bot',expiresInDays:7},u1.cookie)).json() as any).token as string;
+    const bindCode=(await (await call('/me/qq-bind-code','POST',{},u2.cookie)).json() as any).code as string;
+    const verifyRes=await app.request('http://localhost:8787/api/admin/qq-bindings/verify',{
+      method:'POST',headers:{authorization:`Bearer ${botToken}`,'content-type':'application/json'},
+      body:JSON.stringify({username:'rank_two',code:bindCode,qq:'55667788'}),
+    });
+    expect(verifyRes.status).toBe(200);
+
+    // Authenticated user fetches leaderboard
+    const res=await call('/leaderboard','GET',undefined,u3.cookie);
+    expect(res.status).toBe(200);
+    const body=await res.json() as any;
+    expect(LeaderboardSchema.safeParse(body).success).toBe(true);
+    expect(body.totalUsers).toBe(4);
+    expect(body.totalUr).toBe(1);
+    expect(body.maxLevel).toBe(7);
+    expect(body.selfRank).toBe(3);
+    expect(body.items.map((x:any)=>[x.rank,x.username,x.level,x.charge,x.cardsCount,x.draws,x.urCount,x.ssrCount,x.tierCountsExact,x.isSelf])).toEqual([
+      [1,'rank_two',7,8,2,30,0,1,true,false],
+      [2,'rank_one',7,4,3,45,1,0,true,false],
+      [3,'rank_three',4,2,1,18,0,0,false,true],
+      [4,'rank_four',1,0,0,0,0,0,true,false],
+    ]);
+    expect(body.items[1]).toMatchObject({tierCounts:[1,1,0,0,1],trophiesCount:2,packKindsCount:2,hotMax:6,dryMax:3});
+    expect(body.items[0].odds).toHaveLength(5);
+    expect(body.items[0].odds[4]).toBeGreaterThan(body.items[3].odds[4]);
+    // Raw QQ number is never leaked in leaderboard JSON; bound user gets same-origin avatar proxy
+    expect(JSON.stringify(body)).not.toContain('55667788');
+    expect(body.items[0].avatarUrl).toMatch(/^\/api\/leaderboard\/avatar\/rank_two\?v=\d+$/);
+    expect(body.items[1].avatarUrl).toBeNull();
+
+    const avatarOk=await call('/leaderboard/avatar/rank_two','GET',undefined,u3.cookie);
+    expect(avatarOk.status).toBe(200);
+    expect(avatarOk.headers.get('content-type')).toBe('image/png');
+    expect((await call('/leaderboard/avatar/rank_one','GET',undefined,u3.cookie)).status).toBe(404);
   });
 });

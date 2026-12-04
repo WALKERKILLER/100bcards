@@ -90,7 +90,7 @@ export function validateDraft(value: unknown, complete = false): GroupDraft {
   // Source identifiers are intentionally omitted from all cloud DTOs.
   return { questionnaireVersion: QUESTIONNAIRE_VERSION, name, role, wish, birthday, mbti, answers, avatar, consent: value.consent === true };
 }
-const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards']);
+const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards','tierCounts']);
 export function cleanSave(value: unknown): GameSave {
   if (!object(value)) throw new DataError('存档格式无效');
   const result = Object.fromEntries(Object.entries(value).filter(([key]) => SAVE_FIELDS.has(key)));
@@ -106,6 +106,7 @@ export function cleanSave(value: unknown): GameSave {
   if (new TextEncoder().encode(JSON.stringify(result)).length > 2_000_000) throw new DataError('存档过大，已保留本地进度，请先导出备份');
   for (const key of ['draws','chests']) if (result[key] !== undefined && (!Number.isSafeInteger(result[key]) || result[key] < 0)) throw new DataError('存档数值无效');
   if (result.skipAnim !== undefined && typeof result.skipAnim !== 'boolean') throw new DataError('存档选项无效');
+  if (result.tierCounts !== undefined && (!Array.isArray(result.tierCounts) || result.tierCounts.length !== 5 || result.tierCounts.some(v => !Number.isSafeInteger(v) || v < 0))) throw new DataError('稀有度统计无效');
   if (result.packs && (!object(result.packs) || Object.values(result.packs).some(v => !Number.isSafeInteger(v) || v < 0))) throw new DataError('库存无效');
   return result;
 }

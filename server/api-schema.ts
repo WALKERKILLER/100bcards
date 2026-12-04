@@ -56,6 +56,35 @@ const publication=z.object({timeline,expectedDraftRevision:revision,expectedMemb
 const inviteSummary=z.object({id:z.number().int(),hint:z.string(),createdAt:z.number().int(),expiresAt:z.number().int(),usedAt:z.number().int().nullable(),revokedAt:z.number().int().nullable()}).openapi('InvitationSummary');
 const invitePage=z.object({items:z.array(inviteSummary),nextCursor:z.number().int().nullable()}).openapi('InvitationPage');
 const tokenSummary=z.object({id:z.string().uuid(),label:z.string(),prefix:z.string(),createdAt:z.number().int(),expiresAt:z.number().int(),revokedAt:z.number().int().nullable()}).openapi('AdminTokenSummary');
+export const LeaderboardEntrySchema=z.object({
+  rank:z.number().int().positive(),
+  username:z.string(),
+  cardName:z.string().nullable(),
+  cardTier:z.number().int().min(0).max(4).nullable(),
+  level:z.number().int().min(1),
+  charge:z.number().int().min(0).max(9),
+  cardsCount:z.number().int().nonnegative(),
+  draws:z.number().int().nonnegative(),
+  tierCounts:z.array(z.number().int().nonnegative()).length(5).nullable(),
+  tierCountsExact:z.boolean(),
+  urCount:z.number().int().nonnegative(),
+  ssrCount:z.number().int().nonnegative(),
+  odds:z.array(z.number().min(0).max(1)).length(5),
+  trophiesCount:z.number().int().nonnegative(),
+  packKindsCount:z.number().int().nonnegative(),
+  hotMax:z.number().int().nonnegative(),
+  dryMax:z.number().int().nonnegative(),
+  avatarUrl:z.string().nullable(),
+  isSelf:z.boolean(),
+}).openapi('LeaderboardEntry');
+export const LeaderboardSchema=z.object({
+  totalUsers:z.number().int().nonnegative(),
+  totalUr:z.number().int().nonnegative(),
+  maxLevel:z.number().int().min(1),
+  selfRank:z.number().int().positive().nullable(),
+  updatedAt:z.number().int(),
+  items:z.array(LeaderboardEntrySchema),
+}).openapi('Leaderboard');
 export const registration=z.object({username,password,passwordConfirmation:password,invitation:z.string().min(1).max(64),
   captchaId:z.string().uuid(),captchaAnswer:z.string().trim().length(CAPTCHA_LENGTH)}).strict().refine(v=>v.password===v.passwordConfirmation,{message:'两次输入的密码不一致',path:['passwordConfirmation']});
 
@@ -102,6 +131,13 @@ export const routes={
   qqAvatar:createRoute({method:'get',path:'/api/me/qq-avatar',operationId:'readOwnQqAvatar',tags:['Accounts'],security:cookie,
     description:'Same-origin proxy for the authenticated user verified QQ avatar image.',
     responses:{200:{description:'QQ avatar image',content:{'image/jpeg':{schema:z.string().openapi({format:'binary'})},'image/png':{schema:z.string().openapi({format:'binary'})}}},...errors}}),
+  leaderboard:createRoute({method:'get',path:'/api/leaderboard',operationId:'readLeaderboard',tags:['Leaderboard'],security:cookie,
+    description:'Level leaderboard across all registered non-guest accounts, sorted by level, charge progress, collected cards, and draws.',
+    responses:responses(LeaderboardSchema)}),
+  leaderboardAvatar:createRoute({method:'get',path:'/api/leaderboard/avatar/{username}',operationId:'readLeaderboardAvatar',tags:['Leaderboard'],security:cookie,
+    description:'Same-origin cached proxy for a registered player bound QQ avatar without exposing raw QQ identifiers.',
+    request:{params:z.object({username})},
+    responses:{200:{description:'Player avatar image',content:{'image/jpeg':{schema:z.string().openapi({format:'binary'})},'image/png':{schema:z.string().openapi({format:'binary'})}}},...errors}}),
   qqBindVerify:createRoute({method:'post',path:'/api/admin/qq-bindings/verify',operationId:'verifyQqBinding',tags:['Administration'],security:admin,
     description:'Verifies a user-issued single-use binding credential from the QQ group bot and binds the verified QQ number to that account.',
     request:{body:body(z.object({username,code:z.string().trim().min(6).max(32),qq:qqNumber}).strict())},
