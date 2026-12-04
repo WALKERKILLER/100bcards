@@ -14,8 +14,10 @@
 .binder-search-clear svg{width:12px;height:12px}
 @media(hover:hover){.binder-search-clear:hover{background:#221b251c;color:var(--ink)}}
 .binder-search-clear:active{transform:scale(.9)}
-.binder-card{display:flex;flex-direction:column}
-.binder-open{flex:1;display:flex;flex-direction:column}
+.binder-card{display:flex;flex-direction:column;align-items:stretch;width:100%}
+.binder-open{flex:1;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;min-width:0;box-sizing:border-box}
+.binder-open>.thumb{align-self:stretch;width:calc(100% - 12px);flex:none;box-sizing:border-box}
+.binder-open>.binder-meta{align-self:stretch;width:calc(100% - 12px);min-width:0;flex:1;box-sizing:border-box}
 .binder-meta{flex:1}
 .binder-hit{display:block;margin-top:3px;font-size:10px;line-height:1.3;color:var(--gold2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;letter-spacing:.02em}
 .binder-hit b{font-weight:750;opacity:.76;margin-right:3px}

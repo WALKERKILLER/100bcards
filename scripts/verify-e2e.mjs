@@ -302,9 +302,18 @@ try {
   const sticky = await cdp.eval(`(() => {
     const el = document.getElementById('multiActions');
     const r = el.getBoundingClientRect();
-    return { position: getComputedStyle(el).position, bottom: Math.round(r.bottom), vh: window.innerHeight };
+    const cards = [...document.querySelectorAll('#multiList .mcard-front .binder-card')];
+    const aligned = cards.length > 0 && cards.every(card => {
+      const cw = card.getBoundingClientRect().width;
+      const tw = card.querySelector('.thumb')?.getBoundingClientRect().width || 0;
+      const mw = card.querySelector('.binder-meta')?.getBoundingClientRect().width || 0;
+      const openAlign = getComputedStyle(card.querySelector('.binder-open')).alignItems;
+      return Math.abs(cw - tw - 12) <= 2 && Math.abs(cw - mw - 12) <= 2 && openAlign === 'stretch';
+    });
+    return { position: getComputedStyle(el).position, bottom: Math.round(r.bottom), vh: window.innerHeight, aligned, count: cards.length };
   })()`);
   assert(sticky.position === 'sticky' && sticky.bottom >= sticky.vh - 2 && sticky.bottom <= sticky.vh + 2, `mobile 10-pull .multi-actions sticky flush at viewport bottom (${sticky.bottom}/${sticky.vh}px)`);
+  assert(sticky.aligned, `mobile 10-pull cards stretch .thumb and .binder-meta flush to full card width (${sticky.count} cards)`);
 
   // 11. Zero runtime/network errors
   assert(cdp.errors.length === 0, `zero console/runtime errors (${cdp.errors.length})`);
