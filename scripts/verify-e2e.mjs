@@ -31,10 +31,10 @@ function sleep(ms) {
 function findChrome() {
   const candidates = [
     process.env.CHROME_PATH,
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',
     '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ].filter(Boolean);
   for (const p of candidates) {
@@ -74,6 +74,7 @@ function startStaticServer() {
 async function launchChrome(chromeBin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), '100bcards-e2e-'));
   const debugPort = 9222 + Math.floor(Math.random() * 500);
+  const stderrChunks = [];
   const proc = spawn(
     chromeBin,
     [
@@ -82,18 +83,29 @@ async function launchChrome(chromeBin) {
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu-sandbox',
+      '--no-first-run',
+      '--no-default-browser-check',
       '--use-gl=angle',
       '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
       '--enable-webgl',
       '--ignore-gpu-blocklist',
+      '--lang=zh-CN',
+      '--remote-debugging-address=127.0.0.1',
       `--remote-debugging-port=${debugPort}`,
       `--user-data-dir=${userDataDir}`,
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN:zh' },
+    },
   );
+  proc.stderr?.on('data', (chunk) => {
+    if (stderrChunks.length < 40) stderrChunks.push(chunk.toString());
+  });
 
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 75; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
       if (res.ok) {
@@ -105,7 +117,7 @@ async function launchChrome(chromeBin) {
     await sleep(200);
   }
   proc.kill();
-  throw new Error('Timed out waiting for headless Chromium DevTools port');
+  throw new Error(`Timed out waiting for headless Chrome (${chromeBin}) DevTools port ${debugPort}.\nStderr:\n${stderrChunks.join('')}`);
 }
 
 class CDP {
@@ -186,6 +198,8 @@ try {
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   await cdp.send('Network.enable');
+  await cdp.send('Network.setExtraHTTPHeaders', { headers: { 'Accept-Language': 'zh-CN,zh;q=0.9' } });
+  await cdp.send('Emulation.setLocaleOverride', { locale: 'zh-CN' }).catch(() => {});
 
   // 1. Desktop 1280x860 boot, fonts, WebGL pack, dialog attribute
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
