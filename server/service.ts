@@ -328,10 +328,11 @@ export class Service {
         Array.isArray(rawTiers) &&
         rawTiers.length === 5 &&
         rawTiers.every((n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0);
+      const tierSum = hasValidTiers ? (rawTiers as number[]).reduce((s, n) => s + n, 0) : 0;
 
       let tierCounts: [number, number, number, number, number] | null = null;
       let tierCountsExact = false;
-      if (hasValidTiers) {
+      if (hasValidTiers && (cardsCount === 0 ? tierSum === 0 : tierSum > 0)) {
         tierCounts = [rawTiers[0], rawTiers[1], rawTiers[2], rawTiers[3], rawTiers[4]];
         tierCountsExact = true;
       } else if (cardsCount === 0) {

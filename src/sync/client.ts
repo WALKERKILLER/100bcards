@@ -133,9 +133,26 @@ export class CloudClient {
       setInterval(()=>{if(!document.hidden&&!this.events)void this.reconcile();},30_000);
     }catch(e){this.update({ready:true,locked:true,message:(e as Error).message,status:'error'});}
   }
+  private needsTierBackfill(save: GameSave | null): boolean {
+    if (!save) return true;
+    const tc = save.tierCounts;
+    if (!Array.isArray(tc) || tc.length !== 5) return true;
+    const keysLen = Array.isArray(save.keys) ? save.keys.length : 0;
+    const sum = tc.reduce((a: number, b: number) => a + (Number(b) || 0), 0);
+    return keysLen > 0 && sum === 0;
+  }
+  private maybeBackfillTiers() {
+    if (!enabled || !this.engine || this.reconciling || this.view.conflict || this.view.locked || this.closing) return false;
+    if (!this.boot?.user || this.boot.user.id !== this.record.owner) return false;
+    if (this.record.seq !== this.record.ackSeq || !this.needsTierBackfill(this.record.save)) return false;
+    this.writeSave(this.engine.captureSave());
+    void this.flush();
+    return true;
+  }
   attach(engine: EnginePort) {
     this.engine=engine;if(this.pool)engine.setCatalog(this.pool);
-    if(enabled&&(!this.record.save||!Array.isArray(this.record.save.tierCounts)))this.writeSave(engine.captureSave());
+    if(enabled&&!this.record.save)this.writeSave(engine.captureSave());
+    this.maybeBackfillTiers();
     if(this.record.owner!==GUEST&&this.record.seq>this.record.ackSeq&&!this.view.conflict)this.schedule();
   }
   initialSave() {return this.record.save??this.legacyInitial;}
@@ -248,7 +265,12 @@ export class CloudClient {
         if(this.record.publishIntent&&!this.view.draftConflict&&!this.publishing)await this.publishDraft();
         if(epoch!==this.epoch)return;
         if(!this.view.conflict&&this.record.seq===this.record.ackSeq&&!this.record.draftDirty&&!this.record.publishIntent){
-          await this.persist();this.update({status:'synced',...(!this.view.draftConflict?{message:''}:{})});
+          if(this.engine&&this.needsTierBackfill(this.record.save)){
+            this.writeSave(this.engine.captureSave());
+            await this.flush();
+          }else{
+            await this.persist();this.update({status:'synced',...(!this.view.draftConflict?{message:''}:{})});
+          }
         }
       }else if(!boot.user&&this.record.owner!==GUEST){
         this.update({status:'offline',message:'请登录此档案所属账号以继续同步'});

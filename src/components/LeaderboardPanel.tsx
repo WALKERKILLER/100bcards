@@ -260,6 +260,7 @@ export function LeaderboardPanel() {
     setLoading(true);
     setError('');
     try {
+      await cloud.flush().catch(() => {});
       const next = await cloud.leaderboard();
       setData(next);
     } catch (e) {

@@ -374,7 +374,7 @@ describe('cloud trust and publication boundaries', () => {
     },u.cookie);
     expect((await putSave(u1,{keys:['1:120','2:240','3:300'],draws:45,level:{lv:7,charge:4},tierCounts:[1,1,0,0,1],trophy:{seen:{open:1,ur:1},n:{hotMax:6,dryMax:3},kinds:['base','gold']}})).status).toBe(200);
     expect((await putSave(u2,{keys:['1:120','2:240'],draws:30,level:{lv:7,charge:8},tierCounts:[1,0,0,1,0],trophy:{seen:{open:1,ssr:1},n:{hotMax:4,dryMax:2},kinds:['base']}})).status).toBe(200);
-    expect((await putSave(u3,{keys:['1:120'],draws:18,level:{lv:4,charge:2}})).status).toBe(200);
+    expect((await putSave(u3,{keys:['1:120'],draws:18,level:{lv:4,charge:2},tierCounts:[0,0,0,0,0]})).status).toBe(200);
 
     // Bind QQ for u2 via bot credential so avatar proxy can be verified without exposing raw QQ
     const botToken=(await (await call('/admin/tokens','POST',{label:'lb-bot',expiresInDays:7},u1.cookie)).json() as any).token as string;
