@@ -2,8 +2,8 @@
   "base_url": {
     "description": "100bcards 线上地址",
     "type": "string",
-    "hint": "填写部署好的网页与后端同域地址，例如 https://cards.example.com（末尾无需斜杠）",
-    "default": "http://127.0.0.1:8787"
+    "hint": "填写部署好的网页与后端同域地址，建议使用 https://，例如 https://100.ryusel.com（末尾无需斜杠）",
+    "default": "https://100.ryusel.com"
   },
   "admin_token": {
     "description": "管理员 API 凭证",

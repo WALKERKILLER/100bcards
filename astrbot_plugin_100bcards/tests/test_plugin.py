@@ -1,15 +1,30 @@
+import asyncio
 import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import MagicMock
 
 PLUGIN_DIR = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_DIR.parent))
+
+try:
+    import aiohttp  # noqa: F401
+    HAS_AIOHTTP = True
+except ImportError:
+    HAS_AIOHTTP = False
+
+try:
+    from PIL import Image as _PILImage  # noqa: F401
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
 from astrbot_plugin_100bcards.card_renderer import (  # noqa: E402
     build_draw_template_context,
     build_portrait_svg,
     build_radar_svg,
+    crop_rendered_image,
     render_draw_html,
     stack_drawn_cards,
 )
@@ -117,7 +132,114 @@ class TestAstrBotPlugin(unittest.TestCase):
         self.assertIn("stack-pill", rendered)
         self.assertIn("×2", rendered)
         self.assertIn("已实时同步至网页图鉴", rendered)
+        self.assertIn("__render100bPortraits", rendered)
+        self.assertIn("rarity-frame SSR", rendered)
         self.assertNotIn("{{", rendered)
+
+        # Single card mode: pure collector card without bulky header/footer
+        single_res = {**res, "drawn": [res["drawn"][2]]}
+        single_ctx = build_draw_template_context(single_res, sender_name="测试群友")
+        self.assertTrue(single_ctx["single_mode"])
+        self.assertEqual(single_ctx["columns"], 1)
+        single_html = render_draw_html(single_res, sender_name="测试群友")
+        self.assertNotIn('<header class="board-head">', single_html)
+        self.assertIn("twinkles", single_html)
+
+        # Three unique cards: balanced 3-in-a-row grid (no orphan blank hole)
+        c3 = sample_card(900_000_000_003, "王五", tier=4, score=176, px=True)
+        three_res = {
+            **res,
+            "drawn": [
+                {"card": c1, "isNew": False, "tagsResolved": []},
+                {"card": c2, "isNew": True, "tagsResolved": []},
+                {"card": c3, "isNew": True, "tagsResolved": []},
+            ],
+        }
+        three_ctx = build_draw_template_context(three_res, sender_name="测试群友")
+        self.assertEqual(three_ctx["columns"], 3)
+        three_html = render_draw_html(three_res, sender_name="测试群友")
+        self.assertIn("ur-motes", three_html)
+
+    @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in local python")
+    def test_api_config_normalization_and_same_host_redirect_preserves_auth(self) -> None:
+        from astrbot_plugin_100bcards.api_client import CardsApiClient, CardsApiConfig
+
+        cfg = CardsApiConfig(base_url="\ufeff 100.ryusel.com/api/ ", admin_token="\ufeff Bearer 100b_adm_secret ")
+        self.assertEqual(cfg.normalized_base_url, "https://100.ryusel.com")
+        self.assertEqual(cfg.normalized_admin_token, "100b_adm_secret")
+        self.assertTrue(cfg.is_configured)
+
+        # Simulate http://100.ryusel.com -> 301 -> https://100.ryusel.com keeping POST + Authorization
+        calls: list[tuple[str, str, dict, dict | None, bool]] = []
+
+        class FakeResp:
+            def __init__(self, status: int, headers: dict[str, str], body: dict):
+                self.status = status
+                self.headers = headers
+                self._body = body
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def json(self, content_type=None):
+                return self._body
+
+            async def text(self):
+                return json.dumps(self._body)
+
+        class FakeSession:
+            closed = False
+
+            def request(self, method, url, json=None, headers=None, timeout=None, allow_redirects=True):
+                calls.append((method, url, dict(headers or {}), json, allow_redirects))
+                if len(calls) == 1:
+                    return FakeResp(301, {"Location": "https://100.ryusel.com/api/admin/invitations"}, {})
+                return FakeResp(200, {}, {"codes": ["INV-1234"], "expiresAt": 0})
+
+            async def close(self):
+                self.closed = True
+
+        async def run():
+            client = CardsApiClient()
+            client._session = FakeSession()  # type: ignore[assignment]
+            http_cfg = CardsApiConfig(base_url="http://100.ryusel.com", admin_token="100b_adm_tok")
+            res = await client.create_invitations(http_cfg, count=1, expires_in_days=7)
+            self.assertEqual(res["codes"], ["INV-1234"])
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][0], "POST")
+            self.assertEqual(calls[0][1], "http://100.ryusel.com/api/admin/invitations")
+            self.assertFalse(calls[0][4])
+            self.assertEqual(calls[1][0], "POST")
+            self.assertEqual(calls[1][1], "https://100.ryusel.com/api/admin/invitations")
+            self.assertEqual(calls[1][2].get("Authorization"), "Bearer 100b_adm_tok")
+            self.assertEqual(calls[1][3], {"count": 1, "expiresInDays": 7})
+
+        asyncio.run(run())
+
+    @unittest.skipUnless(HAS_PIL, "Pillow not installed in local python")
+    def test_crop_rendered_image_removes_chroma_margins(self) -> None:
+        import tempfile
+        from PIL import Image
+
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tmp_path = pathlib.Path(tf.name)
+        try:
+            # 1040x900 magenta canvas with a 420x740 warm-paper card stage on the left
+            img = Image.new("RGB", (1040, 900), (255, 0, 255))
+            stage = Image.new("RGB", (420, 740), (245, 244, 240))
+            img.paste(stage, (0, 0))
+            img.save(tmp_path, format="PNG")
+
+            crop_rendered_image(str(tmp_path))
+            with Image.open(tmp_path) as out:
+                # 1px safety shave on right/bottom chroma edges -> 419x739
+                self.assertEqual(out.size, (419, 739))
+                self.assertEqual(out.getpixel((out.width - 1, out.height - 1)), (245, 244, 240))
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

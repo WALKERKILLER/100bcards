@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
 from typing import Any
@@ -15,12 +16,23 @@ except ImportError:
     from astrbot.core.utils.session_waiter import SessionController, SessionFilter, session_waiter
 
 from .api_client import CardsApiClient, CardsApiConfig, CardsApiError
-from .card_renderer import build_draw_template_context, render_draw_html
+from .card_renderer import (
+    build_draw_template_context,
+    crop_rendered_image,
+    recommended_scale_level,
+    render_draw_html,
+)
 
 ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
 QQ_RE = re.compile(r"^[1-9][0-9]{4,11}$")
 CANCEL_WORDS = {"取消", "退出", "算了", "cancel", "quit", "exit"}
 ALL_WORDS = {"全部", "全抽", "梭哈", "all"}
+# Prevents AstrBot v4.29+ from injecting 1.2 MB Shiki JS and avoids Jinja parsing user card text
+SAFE_HTML_WRAPPER = "<!-- astrbot-t2i-shiki-runtime -->{{ html | safe }}"
+
+
+def _clean_code_token(raw: str) -> str:
+    return raw.strip().strip("`\"'「」【】[]<> \u200b\ufeff")
 
 
 class SenderScopedSessionFilter(SessionFilter):
@@ -36,7 +48,7 @@ class SenderScopedSessionFilter(SessionFilter):
     "astrbot_plugin_100bcards",
     "WALKERKILLER",
     "1000亿分之一群友限定抽卡、QQ 凭证绑定与邀请码插件",
-    "1.0.0",
+    "1.0.2",
     "https://github.com/WALKERKILLER/100bcards",
 )
 class HundredBillionCardsPlugin(Star):
@@ -44,8 +56,16 @@ class HundredBillionCardsPlugin(Star):
         super().__init__(context)
         self.config = config
         self.api = CardsApiClient()
+        self._active_bind_tasks: dict[str, asyncio.Task[Any]] = {}
 
     async def terminate(self) -> None:
+        tasks = list(self._active_bind_tasks.values())
+        self._active_bind_tasks.clear()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         await self.api.close()
 
     def _api_config(self) -> CardsApiConfig:
@@ -84,8 +104,9 @@ class HundredBillionCardsPlugin(Star):
 
     def _extract_args(self, event: AstrMessageEvent, command_name: str) -> list[str]:
         raw = (event.message_str or "").strip()
-        # Strip leading command token (with or without / prefix)
         parts = raw.split()
+        while parts and parts[0].startswith("@"):
+            parts = parts[1:]
         if parts and parts[0].lstrip("/!！").lower() == command_name.lower():
             return parts[1:]
         return parts[1:] if len(parts) > 1 else []
@@ -156,29 +177,40 @@ class HundredBillionCardsPlugin(Star):
         cfg = self._api_config()
         qq = self._sender_qq(event)
         if not qq:
-            yield event.plain_result("当前消息无法识别为有效 QQ 号，请在 QQ 聊天中使用 /绑定。")
+            await event.send(event.plain_result("当前消息无法识别为有效 QQ 号，请在 QQ 聊天中使用 /绑定。"))
+            event.stop_event()
             return
         if not cfg.is_configured:
-            yield self._reply_text(event, "插件还没配置线上地址或管理凭证，请先联系管理员在 AstrBot WebUI 完成配置。", qq)
+            await event.send(
+                self._reply_text(event, "插件还没配置线上地址或管理凭证，请先联系管理员在 AstrBot WebUI 完成配置。", qq)
+            )
+            event.stop_event()
             return
 
         # Support quick one-line syntax: /绑定 <username> <code>
         args = self._extract_args(event, "绑定")
         if len(args) >= 2:
-            username, code = args[0].strip(), args[1].strip()
+            username, code = args[0].strip(), _clean_code_token(args[1])
             if not ACCOUNT_RE.fullmatch(username):
-                yield self._reply_text(event, "账号名格式不正确（需为 3–32 位字母、数字或下划线）。", qq)
+                await event.send(
+                    self._reply_text(event, "账号名格式不正确（需为 3–32 位字母、数字或下划线）。", qq)
+                )
+                event.stop_event()
                 return
             try:
                 res = await self.api.verify_qq_binding(cfg, username=username, code=code, qq=qq)
             except CardsApiError as exc:
-                yield self._reply_text(event, f"绑定失败：{exc.message}", qq)
+                await event.send(self._reply_text(event, f"绑定失败：{exc.message}", qq))
+                event.stop_event()
                 return
-            yield self._reply_text(
-                event,
-                f"绑定成功！账号「{res.get('username', username)}」已与当前 QQ 关联，网页头像已实时更新。\n现在可以直接发 /抽卡 领取每日免费群友卡啦～",
-                qq,
+            await event.send(
+                self._reply_text(
+                    event,
+                    f"绑定成功！账号「{res.get('username', username)}」已与当前 QQ 关联，网页头像已实时更新。\n现在可以直接发 /抽卡 领取每日免费群友卡啦～",
+                    qq,
+                )
             )
+            event.stop_event()
             return
 
         existing_note = ""
@@ -186,20 +218,45 @@ class HundredBillionCardsPlugin(Star):
             existing = await self.api.lookup_qq_binding(cfg, qq)
             if existing:
                 existing_note = f"\n（当前 QQ 已绑定账号「{existing['username']}」，继续验证可切换绑定）"
-        except CardsApiError:
-            existing = None
+        except CardsApiError as exc:
+            await event.send(self._reply_text(event, f"暂时无法发起绑定：{exc.message}", qq))
+            event.stop_event()
+            return
 
         timeout_sec = self._bind_timeout()
-        intro = (
-            "开始绑定 1000亿分之一 网页账号：\n"
-            "1. 打开网页版登录账号，进入「云存档 → QQ 绑定」点击「生成绑定凭证」\n"
-            "2. 请先直接发送你的【网页账号名】给我"
-            f"{existing_note}{self._site_hint(cfg)}\n"
-            "（发送「取消」可随时退出，全程仅接收你本人的消息）"
-        )
-        yield self._reply_text(event, intro, qq)
-
         state: dict[str, str | None] = {"step": "username", "username": None}
+        if len(args) == 1:
+            first_arg = args[0].strip()
+            cleaned_first = _clean_code_token(first_arg)
+            if ACCOUNT_RE.fullmatch(first_arg):
+                state["step"] = "code"
+                state["username"] = first_arg
+                intro = (
+                    f"已记录账号「{first_arg}」{existing_note}\n"
+                    f"请直接发送网页「云存档 → QQ 绑定」生成的一次性凭证（如 QQ-XXXX-XXXX）。{self._site_hint(cfg)}\n"
+                    "（发「取消」可退出，仅接收你本人的消息）"
+                )
+            elif cleaned_first.upper().startswith("QQ-"):
+                intro = (
+                    f"先告诉我你的【网页账号名】，再发凭证哦～\n"
+                    f"也可以直接发：/绑定 账号名 {cleaned_first}{existing_note}\n"
+                    "（发「取消」可退出）"
+                )
+            else:
+                intro = (
+                    f"账号名「{first_arg}」格式不正确（需为 3–32 位字母、数字或下划线）。\n"
+                    f"请直接发送你的【网页账号名】{existing_note}\n"
+                    "（发「取消」可退出）"
+                )
+        else:
+            intro = (
+                "开始绑定 1000亿分之一 网页账号：\n"
+                "1. 在网页「云存档 → QQ 绑定」点击「生成绑定凭证」\n"
+                "2. 请先直接发送你的【网页账号名】给我"
+                f"{existing_note}{self._site_hint(cfg)}\n"
+                "（发「取消」可随时退出，全程仅接收你本人的消息）"
+            )
+
         expected_qq = qq
 
         @session_waiter(timeout=timeout_sec, record_history_chains=False)
@@ -211,19 +268,35 @@ class HundredBillionCardsPlugin(Star):
             text = (ev.message_str or "").strip()
             if not text:
                 return
-            if text.lower() in CANCEL_WORDS:
+            if text.lower().lstrip("/!！") in CANCEL_WORDS:
                 await ev.send(self._reply_text(ev, "已取消绑定，需要时再发 /绑定 即可。", expected_qq))
                 controller.stop()
                 return
 
+            # Allow users who re-type "/绑定 <user> [code]" while already in session
+            parts = text.split()
+            if parts and parts[0].lstrip("/!！") == "绑定":
+                parts = parts[1:]
+                text = " ".join(parts).strip()
+                if not text:
+                    prompt = (
+                        f"当前正在绑定账号「{state['username']}」，请直接发送一次性凭证（或发「取消」退出）。"
+                        if state["step"] == "code" and state["username"]
+                        else "当前已在绑定流程中，请直接发送你的【网页账号名】（或发「取消」退出）。"
+                    )
+                    await ev.send(self._reply_text(ev, prompt, expected_qq))
+                    controller.keep(timeout=timeout_sec, reset_timeout=True)
+                    return
+
             if state["step"] == "username":
                 # Allow users to paste "username code" together at step 1
-                parts = text.split()
-                if len(parts) == 2 and ACCOUNT_RE.fullmatch(parts[0]):
+                if len(parts) >= 2 and ACCOUNT_RE.fullmatch(parts[0]):
                     state["username"] = parts[0]
-                    code_candidate = parts[1]
+                    code_candidate = _clean_code_token(parts[1])
                     try:
-                        res = await self.api.verify_qq_binding(cfg, username=parts[0], code=code_candidate, qq=expected_qq)
+                        res = await self.api.verify_qq_binding(
+                            cfg, username=parts[0], code=code_candidate, qq=expected_qq
+                        )
                     except CardsApiError as exc:
                         state["step"] = "code"
                         await ev.send(
@@ -270,8 +343,9 @@ class HundredBillionCardsPlugin(Star):
 
             # Step 2: verify one-time credential
             username = state["username"] or ""
+            code_token = _clean_code_token(text)
             try:
-                res = await self.api.verify_qq_binding(cfg, username=username, code=text, qq=expected_qq)
+                res = await self.api.verify_qq_binding(cfg, username=username, code=code_token, qq=expected_qq)
             except CardsApiError as exc:
                 if exc.status == 409:
                     await ev.send(self._reply_text(ev, f"绑定未完成：{exc.message}", expected_qq))
@@ -296,13 +370,32 @@ class HundredBillionCardsPlugin(Star):
             )
             controller.stop()
 
+        session_filter = SenderScopedSessionFilter()
+        session_key = session_filter.filter(event)
+        prev_task = self._active_bind_tasks.get(session_key)
+        if prev_task and not prev_task.done():
+            prev_task.cancel()
+
+        # Register session_waiter BEFORE sending intro prompt so downstream result
+        # decorators (such as auto-recall plugins) cannot stop the generator early.
+        task = asyncio.create_task(waiter(event, session_filter=session_filter))
+        self._active_bind_tasks[session_key] = task
+        await asyncio.sleep(0)
+        await event.send(self._reply_text(event, intro, qq))
+        event.stop_event()
+
         try:
-            await waiter(event, session_filter=SenderScopedSessionFilter())
+            await task
         except TimeoutError:
-            yield self._reply_text(event, "绑定超时已自动取消，准备好凭证后再发 /绑定 即可。", qq)
+            await event.send(self._reply_text(event, "绑定超时已自动取消，准备好凭证后再发 /绑定 即可。", qq))
+        except asyncio.CancelledError:
+            pass
         except Exception as exc:
             logger.exception("100bcards bind session failed: %s", exc)
-            yield self._reply_text(event, "绑定流程出现异常，请稍后重试 /绑定。", qq)
+            await event.send(self._reply_text(event, "绑定流程出现异常，请稍后重试 /绑定。", qq))
+        finally:
+            if self._active_bind_tasks.get(session_key) is task:
+                self._active_bind_tasks.pop(session_key, None)
 
     @filter.command("抽卡", alias={"群友抽卡", "抽群友"})
     async def draw_command(self, event: AstrMessageEvent):
@@ -411,11 +504,17 @@ class HundredBillionCardsPlugin(Star):
         try:
             html_doc = render_draw_html(result, sender_name=sender_name)
             rendered = await self.html_render(
-                html_doc,
-                {},
+                SAFE_HTML_WRAPPER,
+                {"html": html_doc},
                 return_url=False,
-                options={"full_page": True, "type": "png"},
+                options={
+                    "full_page": True,
+                    "type": "png",
+                    "device_scale_factor_level": recommended_scale_level(result),
+                },
             )
+            if isinstance(rendered, str) and not rendered.startswith(("http://", "https://")):
+                rendered = await asyncio.to_thread(crop_rendered_image, rendered)
             image_comp = (
                 Comp.Image.fromURL(rendered)
                 if isinstance(rendered, str) and rendered.startswith(("http://", "https://"))

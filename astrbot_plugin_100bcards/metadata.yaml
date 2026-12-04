@@ -1,6 +1,6 @@
 name: astrbot_plugin_100bcards
 display_name: 1000亿分之一 · 群友抽卡
-version: 1.0.0
+version: 1.0.2
 author: WALKERKILLER
 desc: 1000亿分之一（100bcards）官方配套 AstrBot 插件：支持群内生成邀请码、一次性凭证校验绑定 QQ 并同步实时头像、每日免费群友限定抽卡拼图（含重复叠卡）与网页图鉴实时同步。
 short_desc: 1000亿分之一群友抽卡、QQ 校验绑定与邀请码插件

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlparse
 
 import aiohttp
+
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+MAX_REDIRECTS = 3
 
 
 class CardsApiError(Exception):
@@ -24,11 +27,25 @@ class CardsApiConfig:
 
     @property
     def normalized_base_url(self) -> str:
-        return self.base_url.strip().rstrip("/")
+        raw = self.base_url.strip(" \t\r\n\ufeff").rstrip("/")
+        if not raw:
+            return ""
+        if not raw.startswith(("http://", "https://")):
+            raw = f"https://{raw}"
+        if raw.lower().endswith("/api"):
+            raw = raw[:-4].rstrip("/")
+        return raw
+
+    @property
+    def normalized_admin_token(self) -> str:
+        token = self.admin_token.strip(" \t\r\n\ufeff")
+        if token.lower().startswith("bearer "):
+            token = token[7:].strip()
+        return token
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.normalized_base_url and self.admin_token.strip())
+        return bool(self.normalized_base_url and self.normalized_admin_token)
 
 
 class CardsApiClient:
@@ -59,32 +76,56 @@ class CardsApiClient:
             raise CardsApiError(0, "插件尚未配置线上地址或管理员 API 凭证，请先在 AstrBot WebUI 中填写。")
 
         url = f"{cfg.normalized_base_url}{path}"
+        orig_host = (urlparse(url).hostname or "").lower()
+        req_method = method.upper()
+        req_payload = payload
         headers = {
-            "Authorization": f"Bearer {cfg.admin_token.strip()}",
+            "Authorization": f"Bearer {cfg.normalized_admin_token}",
             "Accept": "application/json",
         }
-        if payload is not None:
+        if req_payload is not None:
             headers["Content-Type"] = "application/json"
 
         session = await self._ensure_session()
         timeout = aiohttp.ClientTimeout(total=max(3, int(cfg.timeout_seconds or 15)))
         try:
-            async with session.request(
-                method,
-                url,
-                json=payload,
-                headers=headers,
-                timeout=timeout,
-            ) as resp:
-                try:
-                    data = await resp.json(content_type=None)
-                except Exception:
-                    text = await resp.text()
-                    data = {"error": text.strip()[:160] or f"HTTP {resp.status}"}
-                if resp.status >= 400:
-                    msg = data.get("error") if isinstance(data, dict) else None
-                    raise CardsApiError(resp.status, str(msg or f"请求失败（HTTP {resp.status}）"))
-                return data if isinstance(data, dict) else {}
+            for _ in range(MAX_REDIRECTS + 1):
+                async with session.request(
+                    req_method,
+                    url,
+                    json=req_payload,
+                    headers=headers,
+                    timeout=timeout,
+                    allow_redirects=False,
+                ) as resp:
+                    if resp.status in REDIRECT_STATUSES and resp.headers.get("Location"):
+                        next_url = urljoin(url, resp.headers["Location"])
+                        next_host = (urlparse(next_url).hostname or "").lower()
+                        if next_host != orig_host:
+                            # Never leak Bearer credentials across origins
+                            headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+                            if resp.status == 303:
+                                req_method = "GET"
+                                req_payload = None
+                        url = next_url
+                        continue
+
+                    try:
+                        data = await resp.json(content_type=None)
+                    except Exception:
+                        text = await resp.text()
+                        data = {"error": text.strip()[:160] or f"HTTP {resp.status}"}
+                    if resp.status >= 400:
+                        msg = data.get("error") if isinstance(data, dict) else None
+                        if resp.status == 401:
+                            raise CardsApiError(
+                                401,
+                                "管理员 API 凭证无效或未生效（HTTP 401），请检查 WebUI 中的「管理员 API 凭证」和线上地址（请使用 https://）。",
+                            )
+                        raise CardsApiError(resp.status, str(msg or f"请求失败（HTTP {resp.status}）"))
+                    return data if isinstance(data, dict) else {}
+
+            raise CardsApiError(502, "100bcards 接口重定向次数过多，请检查 WebUI 中的线上地址配置（建议使用 https://）。")
         except CardsApiError:
             raise
         except aiohttp.ClientError as exc:

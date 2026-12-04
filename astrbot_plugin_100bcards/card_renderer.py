@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import html
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 RARITY_META: dict[int, dict[str, str]] = {
@@ -12,21 +14,42 @@ RARITY_META: dict[int, dict[str, str]] = {
     4: {"key": "UR", "label": "至臻", "accent": "#8a63d2"},
 }
 
-SCENE_PALETTES: dict[str, tuple[str, str, str]] = {
-    "modern": ("#c5d7e8", "#7c8ca1", "#586274"),
-    "sakura": ("#f9d9e6", "#d88fae", "#6c506b"),
-    "jiangnan": ("#d7e5df", "#7f9d90", "#495d57"),
-    "beach": ("#bfe9f7", "#f2d694", "#3d8cb8"),
-    "forest": ("#c9e4c5", "#5f9364", "#355a3b"),
-    "cyber": ("#24194a", "#6e2ea8", "#18d4e8"),
-}
+# Exact radar geometry from src/engine/bootstrap-game.js
+RADAR_SLOPE = math.sqrt(3) / 2.0
+RADAR_DIRECTIONS: list[tuple[float, float]] = [
+    (0.0, -1.0),
+    (RADAR_SLOPE, -0.5),
+    (RADAR_SLOPE, 0.5),
+    (0.0, 1.0),
+    (-RADAR_SLOPE, 0.5),
+    (-RADAR_SLOPE, -0.5),
+]
+RADAR_LABELS: list[tuple[float, float]] = [
+    (50.0, 5.5),
+    (87.0, 31.0),
+    (87.0, 69.0),
+    (50.0, 94.5),
+    (13.0, 69.0),
+    (13.0, 31.0),
+]
+RADAR_ATTRIBUTE_ORDER: list[int] = [0, 1, 2, 3, 5, 4]
 
-SKY_GRADIENTS: dict[int, tuple[str, str]] = {
-    0: ("#87c4f2", "#e8f3ff"),
-    1: ("#f08b65", "#ffd99a"),
-    2: ("#202247", "#48457a"),
-    3: ("#120f2b", "#2d255e"),
-}
+# Pure magenta chroma-key outside #crop-root (never appears in warm-paper card chrome)
+CHROMA_HEX = "#ff00ff"
+CHROMA_RGB = (255, 0, 255)
+
+_PX_ENGINE_CACHE: str | None = None
+
+
+def _load_px_portrait_engine() -> str:
+    global _PX_ENGINE_CACHE
+    if _PX_ENGINE_CACHE is None:
+        engine_path = Path(__file__).resolve().parent / "px_portrait_engine.js"
+        if engine_path.exists():
+            _PX_ENGINE_CACHE = engine_path.read_text(encoding="utf-8")
+        else:
+            _PX_ENGINE_CACHE = ""
+    return _PX_ENGINE_CACHE
 
 
 def stack_drawn_cards(drawn_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -65,64 +88,33 @@ def stack_drawn_cards(drawn_items: list[dict[str, Any]]) -> list[dict[str, Any]]
     return entries
 
 
+def _choose_grid_columns(unique_count: int) -> int:
+    """Choose balanced column count to avoid awkward orphan gaps."""
+    if unique_count <= 1:
+        return 1
+    if unique_count == 2:
+        return 2
+    if unique_count == 3:
+        return 3
+    if unique_count == 4:
+        return 2
+    if unique_count <= 9:
+        return 3
+    return 4
+
+
 def build_portrait_svg(card: dict[str, Any]) -> str:
-    """Render an authentic crisp pixel-art SVG portrait matching 100bcards."""
+    """Lightweight SVG fallback portrait (also kept for unit test compatibility)."""
     avatar = card.get("avatar") or {}
-    scene = str(avatar.get("scene") or "modern")
-    sky_idx = int(avatar.get("sky") or 0)
-    sky_top, sky_bot = SKY_GRADIENTS.get(sky_idx, SKY_GRADIENTS[0])
-    sc_mid, sc_hi, sc_ground = SCENE_PALETTES.get(scene, SCENE_PALETTES["modern"])
     serial = html.escape(f"NO.{card.get('id', '')}")
-    grad_id = f"sky_{int(card.get('id', 0))}_{int(card.get('groupUid', 0))}"
-
-    stars = ""
-    if sky_idx in (2, 3):
-        star_pts = [(10, 6), (22, 10), (35, 5), (50, 9), (66, 6), (75, 12), (16, 15), (61, 14)]
-        stars = "".join(
-            f'<rect x="{x}" y="{y}" width="1" height="1" fill="#fff7d6" opacity="0.88"/>'
-            for x, y in star_pts
-        )
-
-    # Background pixel silhouette blocks by scene
-    if scene == "sakura":
-        bg = (
-            f'<rect x="0" y="29" width="84" height="15" fill="{sc_ground}"/>'
-            f'<rect x="4" y="18" width="14" height="11" fill="{sc_hi}" opacity="0.72"/>'
-            f'<rect x="64" y="16" width="16" height="13" fill="{sc_hi}" opacity="0.72"/>'
-            f'<rect x="9" y="25" width="3" height="6" fill="#54383b"/>'
-            f'<rect x="70" y="25" width="3" height="6" fill="#54383b"/>'
-        )
-    elif scene == "cyber":
-        bg = (
-            f'<rect x="0" y="30" width="84" height="14" fill="#171230"/>'
-            f'<rect x="4" y="12" width="12" height="18" fill="#2c2257"/>'
-            f'<rect x="18" y="17" width="10" height="13" fill="#241b48"/>'
-            f'<rect x="58" y="10" width="11" height="20" fill="#2c2257"/>'
-            f'<rect x="71" y="15" width="10" height="15" fill="#241b48"/>'
-            f'<rect x="6" y="15" width="2" height="2" fill="{sc_ground}"/>'
-            f'<rect x="61" y="14" width="2" height="2" fill="#ff5ca8"/>'
-            f'<rect x="65" y="18" width="2" height="2" fill="{sc_ground}"/>'
-        )
-    else:
-        bg = (
-            f'<rect x="0" y="30" width="84" height="14" fill="{sc_ground}"/>'
-            f'<rect x="5" y="16" width="11" height="14" fill="{sc_hi}" opacity="0.78"/>'
-            f'<rect x="19" y="21" width="9" height="9" fill="{sc_mid}" opacity="0.75"/>'
-            f'<rect x="58" y="14" width="12" height="16" fill="{sc_hi}" opacity="0.78"/>'
-            f'<rect x="72" y="19" width="9" height="11" fill="{sc_mid}" opacity="0.75"/>'
-        )
-
     px_grid = avatar.get("pxGrid")
     if isinstance(px_grid, list) and len(px_grid) == 676:
-        # 26x26 pixel portrait in warm-gold double pixel frame
         bx, by, sz = 29, 8, 26
         rects = [
-            f'<ellipse cx="42" cy="38" rx="12" ry="2.2" fill="#140e1a" opacity="0.34"/>',
             f'<rect x="{bx-2}" y="{by-2}" width="{sz+4}" height="{sz+4}" fill="#221b25"/>',
-            f'<rect x="{bx-1}" y="{by-1}" width="{sz+2}" height="{sz+2}" fill="#e8c374"/>',
-            f'<rect x="{bx}" y="{by}" width="{sz}" height="{sz}" fill="#1f1833"/>',
+            f'<rect x="{bx-1}" y="{by-1}" width="{sz+2}" height="{sz+2}" fill="#f0ca6a"/>',
+            f'<rect x="{bx}" y="{by}" width="{sz}" height="{sz}" fill="#2c2448"/>',
         ]
-        # Run-length merge horizontal pixels of identical color to keep SVG compact and fast
         for y in range(26):
             row_off = y * 26
             x = 0
@@ -134,135 +126,139 @@ def build_portrait_svg(card: dict[str, Any]) -> str:
                 end = x + 1
                 while end < 26 and px_grid[row_off + end] == col:
                     end += 1
-                safe_col = html.escape(str(col))
-                rects.append(f'<rect x="{bx + x}" y="{by + y}" width="{end - x}" height="1" fill="{safe_col}"/>')
+                rects.append(
+                    f'<rect x="{bx + x}" y="{by + y}" width="{end - x}" height="1" fill="{html.escape(str(col))}"/>'
+                )
                 x = end
         subject = "".join(rects)
     else:
-        # Custom pixel character matching studio colors
         skin = html.escape(str(avatar.get("skin") or "#ffe0c4"))
         hair = html.escape(str(avatar.get("hair") or "#2a2228"))
         cloth = html.escape(str(avatar.get("cloth") or "#3d528c"))
-        glasses = bool(avatar.get("glasses"))
-        hat = str(avatar.get("hat") or "")
-        hat_svg = ""
-        if hat:
-            hat_svg = '<rect x="35" y="9" width="14" height="3" fill="#e8c374"/><rect x="37" y="7" width="10" height="2" fill="#3d315a"/>'
-        glasses_svg = (
-            '<rect x="37" y="18" width="4" height="2" fill="none" stroke="#221b25" stroke-width="0.9"/>'
-            '<rect x="43" y="18" width="4" height="2" fill="none" stroke="#221b25" stroke-width="0.9"/>'
-            '<rect x="41" y="18.6" width="2" height="0.8" fill="#221b25"/>'
-            if glasses
-            else ""
-        )
         subject = (
-            '<ellipse cx="42" cy="38" rx="9" ry="2.2" fill="#140e1a" opacity="0.34"/>'
-            # legs
-            '<rect x="38" y="32" width="3" height="5" fill="#282334"/>'
-            '<rect x="43" y="32" width="3" height="5" fill="#282334"/>'
-            # torso
             f'<rect x="36" y="23" width="12" height="10" fill="{cloth}"/>'
-            '<rect x="36" y="23" width="12" height="1" fill="#ffffff44"/>'
-            # arms
-            f'<rect x="34" y="24" width="2" height="7" fill="{cloth}"/>'
-            f'<rect x="48" y="24" width="2" height="7" fill="{cloth}"/>'
-            f'<rect x="34" y="30" width="2" height="2" fill="{skin}"/>'
-            f'<rect x="48" y="30" width="2" height="2" fill="{skin}"/>'
-            # head & hair
             f'<rect x="36" y="13" width="12" height="10" fill="{skin}"/>'
             f'<rect x="35" y="11" width="14" height="4" fill="{hair}"/>'
-            f'<rect x="35" y="14" width="2" height="5" fill="{hair}"/>'
-            f'<rect x="47" y="14" width="2" height="5" fill="{hair}"/>'
-            # eyes
-            '<rect x="38" y="18" width="2" height="2" fill="#221b25"/>'
-            '<rect x="44" y="18" width="2" height="2" fill="#221b25"/>'
-            f"{glasses_svg}{hat_svg}"
         )
-
     return (
-        f'<svg viewBox="0 0 84 44" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" class="portrait-svg">'
-        f'<defs><linearGradient id="{grad_id}" x1="0" y1="0" x2="0" y2="1">'
-        f'<stop offset="0%" stop-color="{sky_top}"/><stop offset="100%" stop-color="{sky_bot}"/>'
-        f"</linearGradient></defs>"
-        f'<rect width="84" height="44" fill="url(#{grad_id})"/>'
-        f"{stars}{bg}{subject}"
-        f'<text x="3" y="41.5" fill="#ffffff" font-size="3.4" font-weight="700" '
-        f'font-family="ui-monospace,Menlo,monospace" opacity="0.92">{serial}</text>'
-        f"</svg>"
+        f'<svg viewBox="0 0 84 44" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">'
+        f'<rect width="84" height="44" fill="#2a2740"/>{subject}'
+        f'<text x="3" y="41.5" fill="#ffffff" font-size="3.4" font-weight="700">{serial}</text></svg>'
     )
 
 
 def build_radar_svg(attributes: list[dict[str, Any]], compact: bool = False) -> str:
-    """Render the hexagonal 6-dimension attribute radar matching 100bcards."""
-    cx, cy = (110.0, 66.0) if compact else (130.0, 82.0)
-    radius = 40.0 if compact else 52.0
-    width, height = (220, 132) if compact else (260, 164)
-    angles = [-90, -30, 30, 90, 150, 210]
+    """Build exact web radar markup (240x160 SVG + HTML labels with rarity chips)."""
+    del compact
+    if len(attributes) < 6:
+        return ""
+    axes_attrs = [attributes[i] for i in RADAR_ATTRIBUTE_ORDER]
+    peak = max(float(a.get("score", 0)) for a in axes_attrs)
+    full = 45.0 if peak > 100.0 else 58.0
 
-    def pt(angle_deg: float, r: float) -> tuple[float, float]:
-        rad = math.radians(angle_deg)
-        return cx + math.cos(rad) * r, cy + math.sin(rad) * r
+    def reach(score: float) -> float:
+        if score <= 100.0:
+            return full * max(0.0, score) / 100.0
+        return full + (58.0 - full) * min(1.0, (score - 100.0) / 80.0)
 
-    rings = []
-    for ratio in (0.33, 0.66, 1.0):
-        pts = " ".join(f"{pt(a, radius * ratio)[0]:.1f},{pt(a, radius * ratio)[1]:.1f}" for a in angles)
-        opacity = "0.28" if ratio == 1.0 else "0.13"
-        rings.append(f'<polygon points="{pts}" fill="none" stroke="#221b25" stroke-opacity="{opacity}" stroke-width="1"/>')
+    def pt(axis: int, score: float) -> tuple[str, str]:
+        dx, dy = RADAR_DIRECTIONS[axis]
+        r = reach(score)
+        return f"{120.0 + dx * r:.2f}", f"{80.0 + dy * r:.2f}"
 
-    axes = "".join(
-        f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{pt(a, radius)[0]:.1f}" y2="{pt(a, radius)[1]:.1f}" '
-        f'stroke="#221b25" stroke-opacity="0.13" stroke-width="1"/>'
-        for a in angles
+    def ring_pts(value: float) -> str:
+        return " ".join(f"{pt(i, value)[0]},{pt(i, value)[1]}" for i in range(6))
+
+    grids = "".join(
+        f'<polygon class="radar-grid{" radar-limit" if val == 100 else ""}" points="{ring_pts(float(val))}"/>'
+        for val in (25, 50, 75, 100)
     )
+    axes_lines = "".join(
+        f'<line class="radar-axis" x1="120" y1="80" x2="{pt(i, max(100.0, float(axes_attrs[i].get("score", 0))))[0]}" '
+        f'y2="{pt(i, max(100.0, float(axes_attrs[i].get("score", 0))))[1]}"/>'
+        for i in range(6)
+    )
+    vertices = [pt(i, float(axes_attrs[i].get("score", 0))) for i in range(6)]
+    poly_points = " ".join(f"{x},{y}" for x, y in vertices)
 
-    attrs = attributes[:6]
-    shape_pts = []
-    dots = []
-    labels = []
-    label_offset = 17.0 if compact else 21.0
-
-    for idx, attr in enumerate(attrs):
-        score = float(attr.get("score", 50))
-        norm = max(0.12, min(1.0, score / 115.0))
-        x, y = pt(angles[idx], radius * norm)
-        shape_pts.append(f"{x:.1f},{y:.1f}")
+    dots_parts: list[str] = []
+    labels_parts: list[str] = []
+    for i, attr in enumerate(axes_attrs):
         tier = int(attr.get("tier", 0))
-        dot_color = RARITY_META.get(tier, RARITY_META[0])["accent"] if tier > 0 else "#7d5220"
-        dots.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.8" fill="{dot_color}" stroke="#fffdf6" stroke-width="1"/>')
+        rk = RARITY_META.get(tier, RARITY_META[0])["key"]
+        x, y = vertices[i]
+        radius = "3.4" if tier else "2.4"
+        dots_parts.append(f'<circle class="radar-dot {rk}" cx="{x}" cy="{y}" r="{radius}"/>')
 
-        lx, ly = pt(angles[idx], radius + label_offset)
-        anchor = "middle"
-        if angles[idx] in (-30, 30):
-            anchor = "start"
-            lx -= 3
-        elif angles[idx] in (150, 210):
-            anchor = "end"
-            lx += 3
+        lx, ly = RADAR_LABELS[i]
+        attr_idx = RADAR_ATTRIBUTE_ORDER[i]
         name = html.escape(str(attr.get("name", "")))
-        score_text = str(int(round(score)))
-        score_color = dot_color if tier > 0 else "#221b25"
-        fs_name = 9.5 if compact else 11
-        fs_val = 10.5 if compact else 12
-        if angles[idx] in (-90, 90):
-            dy = -2 if angles[idx] == -90 else 4
-            labels.append(
-                f'<text x="{lx:.1f}" y="{ly + dy:.1f}" text-anchor="middle" font-size="{fs_name}" fill="#74697b">'
-                f'{name} <tspan font-weight="800" font-size="{fs_val}" fill="{score_color}">{score_text}</tspan></text>'
-            )
-        else:
-            labels.append(
-                f'<text x="{lx:.1f}" y="{ly - 2:.1f}" text-anchor="{anchor}" font-size="{fs_name}" fill="#74697b">{name}</text>'
-                f'<text x="{lx:.1f}" y="{ly + 11:.1f}" text-anchor="{anchor}" font-size="{fs_val}" font-weight="800" fill="{score_color}">{score_text}</text>'
-            )
+        score_str = str(int(round(float(attr.get("score", 0)))))
+        badge_html = f'<span class="rarity {rk}">{rk}</span>' if tier > 0 else ""
+        labels_parts.append(
+            f'<div class="radar-label {rk}" data-attribute="{attr_idx}" '
+            f'style="left:{lx}%;top:{ly}%">'
+            f"<span>{name}</span>"
+            f'<span class="radar-readout"><b>{score_str}</b>{badge_html}</span>'
+            f"</div>"
+        )
 
-    poly = (
-        f'<polygon points="{" ".join(shape_pts)}" fill="#96672c2b" stroke="#7d5220" stroke-width="1.5" stroke-linejoin="round"/>'
-        if shape_pts
-        else ""
-    )
     return (
-        f'<svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg" class="radar-svg">'
-        f'{"".join(rings)}{axes}{poly}{"".join(dots)}{"".join(labels)}</svg>'
+        f'<div class="attributes"><div class="radar">'
+        f'<svg viewBox="0 0 240 160" xmlns="http://www.w3.org/2000/svg">'
+        f'{grids}{axes_lines}<polygon class="radar-shape" points="{poly_points}"/>{"".join(dots_parts)}'
+        f'</svg>{"".join(labels_parts)}</div></div>'
+    )
+
+
+def _normalize_card_for_px_engine(card: dict[str, Any]) -> dict[str, Any]:
+    """Build compact JSON payload for the web pixel-art portrait engine."""
+    avatar = dict(card.get("avatar") or {})
+    px_grid = avatar.get("pxGrid")
+    if isinstance(px_grid, list) and len(px_grid) == 676 and not avatar.get("mode"):
+        avatar["mode"] = "qq"
+    elif not avatar.get("mode"):
+        avatar["mode"] = "custom"
+    # Never expose remote URLs for headless fetch; pxGrid is already embedded
+    avatar.pop("qqUrl", None)
+    return {
+        "id": int(card.get("id", 0)),
+        "isGroup": True,
+        "age": int(card.get("age", 240) or 240),
+        "role": str(card.get("role") or ""),
+        "avatar": avatar,
+    }
+
+
+def _ssr_twinkles_html() -> str:
+    # Deterministic static gold 4-point sparkles matching web setupTwinkles()
+    pts = [
+        (9, 7, 13), (90, 9, 11), (6, 48, 12), (94, 44, 14),
+        (11, 92, 11), (88, 93, 13), (50, 3, 10), (93, 72, 10),
+    ]
+    return (
+        '<div class="twinkles">'
+        + "".join(f'<i style="left:{x}%;top:{y}%;--s:{s}px"></i>' for x, y, s in pts)
+        + "</div>"
+    )
+
+
+def _ur_motes_html() -> str:
+    # Deterministic iridescent stars & motes matching web UR_MOTES
+    motes = [
+        (10, 12, 1.0, 330, True), (88, 10, 0.9, 45, True),
+        (16, 42, 0.75, 165, False), (86, 48, 1.05, 210, True),
+        (8, 76, 0.85, 280, False), (92, 82, 0.95, 15, True),
+        (46, 5, 0.8, 195, False), (74, 94, 0.85, 305, False),
+    ]
+    return (
+        '<div class="ur-motes">'
+        + "".join(
+            f'<i class="{"star" if star else ""}" '
+            f'style="left:{x}%;top:{y}%;--s:{s};--h:{h}deg"></i>'
+            for x, y, s, h, star in motes
+        )
+        + "</div>"
     )
 
 
@@ -270,7 +266,7 @@ def build_draw_template_context(
     result: dict[str, Any],
     sender_name: str,
 ) -> dict[str, Any]:
-    """Build Jinja2 template context for single-card or multi-card stacked collage."""
+    """Build layout & card view-model context for single or stacked multi-card pulls."""
     drawn = list(result.get("drawn") or [])
     stacked = stack_drawn_cards(drawn)
     total_pulls = len(drawn)
@@ -290,11 +286,17 @@ def build_draw_template_context(
     ]
 
     single_mode = unique_count == 1
-    columns = 1 if single_mode else (2 if unique_count <= 4 else 3)
-    canvas_width = 430 if columns == 1 else (820 if columns == 2 else 1140)
+    columns = _choose_grid_columns(unique_count)
+    card_width = 360 if single_mode else (324 if columns <= 3 else 304)
+    card_height = card_width * 2  # Exact 1:2 web collector card ratio
+    gap_x = 0 if single_mode else 24
+    pad_x = 22 if single_mode else 26
+    max_stack = max((int(e["stackCount"]) for e in stacked), default=1)
+    stack_pad = 14 if max_stack >= 3 else (9 if max_stack == 2 else 0)
+    canvas_width = columns * (card_width + stack_pad) + max(0, columns - 1) * gap_x + pad_x * 2
 
     cards_vm = []
-    for entry in stacked:
+    for idx, entry in enumerate(stacked):
         card = entry["card"]
         tier = int(card.get("tier", 0))
         meta = RARITY_META.get(tier, RARITY_META[0])
@@ -307,18 +309,21 @@ def build_draw_template_context(
         ]
         cards_vm.append(
             {
+                "canvas_id": f"px-card-{idx}",
+                "serial": f"NO.{card.get('id', '')}",
+                "px_payload": _normalize_card_for_px_engine(card),
                 "name": str(card.get("name", "群友")),
-                "role": str(card.get("role") or "群友限定"),
+                "role": str(card.get("role") or ""),
                 "wish": str(card.get("wish") or ""),
                 "birthday": str(card.get("birthday") or ""),
                 "mbti": str(card.get("mbti") or ""),
                 "score": int(card.get("score", 0)),
+                "tier": tier,
                 "tier_key": meta["key"],
                 "tier_label": meta["label"],
                 "is_new": bool(entry["isNew"]),
                 "stack_count": int(entry["stackCount"]),
-                "portrait_svg": build_portrait_svg(card),
-                "radar_svg": build_radar_svg(list(card.get("attributes") or []), compact=not single_mode),
+                "radar_html": build_radar_svg(list(card.get("attributes") or [])),
                 "tags": tags,
             }
         )
@@ -337,93 +342,151 @@ def build_draw_template_context(
         "cards": cards_vm,
         "single_mode": single_mode,
         "columns": columns,
+        "card_width": card_width,
+        "card_height": card_height,
+        "gap_x": gap_x,
+        "pad_x": pad_x,
+        "stack_pad": stack_pad,
         "canvas_width": canvas_width,
     }
 
 
+def recommended_scale_level(result: dict[str, Any]) -> str:
+    """Pick ultra DPI for 1-2 unique cards, high DPI for larger collages."""
+    unique = len(stack_drawn_cards(list(result.get("drawn") or [])))
+    return "ultra" if unique <= 2 else "high"
+
+
 def render_draw_html(result: dict[str, Any], sender_name: str) -> str:
-    """Render the complete HTML document for single or stacked multi-card pulls."""
+    """Render the complete HTML document faithfully matching the 100bcards web UI."""
     ctx = build_draw_template_context(result, sender_name=sender_name)
     esc = html.escape
     single_mode = ctx["single_mode"]
-    columns = ctx["columns"]
-    canvas_width = ctx["canvas_width"]
+    card_w = ctx["card_width"]
+    card_h = ctx["card_height"]
+    canvas_w = ctx["canvas_width"]
+    pad_x = ctx["pad_x"]
+    gap_x = ctx["gap_x"]
+    stack_pad = ctx["stack_pad"]
 
-    summary_html = "".join(
-        f'<span class="sum-chip {esc(c["key"])}">{esc(c["key"])} ×{int(c["count"])}</span>'
-        for c in ctx["summary_chips"]
-    )
-    if ctx["new_count"] > 0:
-        summary_html += f'<span class="sum-chip new-chip">NEW ×{int(ctx["new_count"])}</span>'
+    px_items = [{"canvasId": c["canvas_id"], "card": c["px_payload"]} for c in ctx["cards"]]
+    px_json = json.dumps(px_items, ensure_ascii=False).replace("</", "<\\/")
+    px_engine_js = _load_px_portrait_engine().replace("</", "<\\/")
 
     cards_html_parts: list[str] = []
     for c in ctx["cards"]:
         tk = esc(c["tier_key"])
+        stack_count = int(c["stack_count"])
+
         ghosts = ""
-        if c["stack_count"] >= 3:
-            ghosts += f'<div class="stack-ghost g2 {tk}"></div>'
-        if c["stack_count"] >= 2:
-            ghosts += f'<div class="stack-ghost g1 {tk}"></div>'
+        if stack_count >= 3:
+            ghosts += f'<div class="stack-ghost g2 rarity-frame {tk}"></div>'
+        if stack_count >= 2:
+            ghosts += f'<div class="stack-ghost g1 rarity-frame {tk}"></div>'
 
         badges = ""
-        if c["is_new"] or c["stack_count"] > 1:
+        if c["is_new"] or stack_count > 1:
             inner = ""
             if c["is_new"]:
                 inner += '<span class="new-pill">NEW</span>'
-            if c["stack_count"] > 1:
-                inner += f'<span class="stack-pill">×{int(c["stack_count"])}</span>'
+            if stack_count > 1:
+                inner += f'<span class="stack-pill">×{stack_count}</span>'
             badges = f'<div class="badges-overlay">{inner}</div>'
 
-        meta_html = ""
-        if c["birthday"] or c["mbti"]:
-            single_cls = "" if (c["birthday"] and c["mbti"]) else " single"
-            cells = ""
-            if c["birthday"]:
-                cells += f'<div class="meta-cell"><small>生日</small><strong>{esc(c["birthday"])}</strong></div>'
-            if c["mbti"]:
-                cells += f'<div class="meta-cell mbti"><small>MBTI</small><strong>{esc(c["mbti"])}</strong></div>'
-            meta_html = f'<div class="meta-bar{single_cls}">{cells}</div>'
+        aura_html = f'<div class="card-aura {tk}"></div>' if c["tier"] >= 1 else ""
+        fx_html = ""
+        if c["tier"] == 3:
+            fx_html = _ssr_twinkles_html()
+        elif c["tier"] == 4:
+            fx_html = _ur_motes_html()
+
+        role_suffix = f" · {esc(c['role'])}" if c["role"] else ""
+        origin_html = f'<p class="origin">群友限定{role_suffix}</p>'
+
+        life_items: list[str] = []
+        if c["birthday"]:
+            life_items.append(f'<div><dt>生日</dt><dd><strong>{esc(c["birthday"])}</strong></dd></div>')
+        if c["mbti"]:
+            life_items.append(
+                f'<div><dt>MBTI</dt><dd><strong class="mbti-val">{esc(c["mbti"])}</strong></dd></div>'
+            )
+        life_html = ""
+        if life_items:
+            single_cls = " single" if len(life_items) == 1 else ""
+            life_html = f'<dl class="life group-life{single_cls}">{"".join(life_items)}</dl>'
 
         wish_html = (
-            f'<div class="wish"><b>此刻的愿望</b>「{esc(c["wish"])}」</div>'
+            f'<p class="wish"><b>此时的愿望</b>「{esc(c["wish"])}」</p>'
             if c["wish"]
             else ""
         )
 
-        tags_html = ""
         if c["tags"]:
-            pills = "".join(
-                f'<span class="ability-pill {esc(t["tier_key"])}"><b>{esc(t["tier_key"])}</b><span>{esc(t["name"])}</span></span>'
+            tag_pills = "".join(
+                f'<span class="ability-tag {esc(t["tier_key"])}"><b>{esc(t["tier_key"])}</b><span>{esc(t["name"])}</span></span>'
                 for t in c["tags"]
             )
-            tags_html = f'<div class="tags-row">{pills}</div>'
+            tags_block = f'<div class="tags-heading"><strong>天赋</strong></div><div class="tag-row two">{tag_pills}</div>'
+        else:
+            tags_block = '<div class="tags-heading"><strong>天赋</strong></div><p class="no-rare">无</p>'
+
+        slot_pad_style = ""
+        if stack_count >= 3:
+            slot_pad_style = "padding: 0 14px 14px 0;"
+        elif stack_count == 2:
+            slot_pad_style = "padding: 0 9px 9px 0;"
+        elif not single_mode and stack_pad > 0:
+            slot_pad_style = f"padding: 0 {stack_pad}px {stack_pad}px 0;"
 
         cards_html_parts.append(
-            f'<div class="card-slot">{ghosts}'
-            f'<article class="slab {tk}">{badges}'
-            f'<div class="portrait-frame">{c["portrait_svg"]}</div>'
-            f'<div class="record">'
+            f'<div class="card-slot" style="{slot_pad_style}">'
+            f"{aura_html}{ghosts}"
+            f'<div class="card rarity-frame {tk}">'
+            f"{badges}"
+            f'<div class="card-shell">'
+            f'<div class="card-inner">{fx_html}'
+            f'<div class="portrait">'
+            f'<canvas id="{esc(c["canvas_id"])}" width="84" height="44"></canvas>'
+            f'<div class="portrait-meta"><span class="serial">{esc(c["serial"])}</span></div>'
+            f"</div>"
+            f'<div class="record"><div class="record-content">'
             f'<div class="name-row">'
-            f'<div class="name-wrap"><span class="rarity-badge {tk}">{tk}</span>'
-            f'<span class="card-name">{esc(c["name"])}</span></div>'
+            f'<span class="rarity name-grade {tk}">{tk}</span>'
+            f'<h2>{esc(c["name"])}</h2>'
             f'<span class="card-score">{int(c["score"])}</span>'
-            f'</div>'
-            f'<div class="card-role">{esc(c["role"])}</div>'
-            f'{meta_html}{wish_html}'
-            f'<div class="radar-wrap">{c["radar_svg"]}</div>'
-            f'{tags_html}'
-            f'</div></article></div>'
+            f"</div>"
+            f"{origin_html}{life_html}{wish_html}"
+            f'{c["radar_html"]}'
+            f"{tags_block}"
+            f"</div></div></div></div></div></div>"
         )
 
-    dupe_note = " · 重复卡已叠放" if ctx["has_dupes"] else ""
-    grid_gap = "0" if single_mode else "22px 18px"
-    slot_pad = "" if single_mode else "padding-bottom: 10px; padding-right: 10px;"
-    ghost_inset = "0" if single_mode else "0 10px 10px 0"
-    rec_pad = "14px 16px 15px" if single_mode else "11px 13px 12px"
-    name_fs = "22px" if single_mode else "17px"
-    score_fs = "22px" if single_mode else "18px"
-    wish_fs = "12px" if single_mode else "11px"
-    radar_max = "256px" if single_mode else "214px"
+    header_html = ""
+    footer_html = ""
+    if not single_mode:
+        summary_html = "".join(
+            f'<span class="rarity sum-chip {esc(c["key"])}">{esc(c["key"])} ×{int(c["count"])}</span>'
+            for c in ctx["summary_chips"]
+        )
+        if ctx["new_count"] > 0:
+            summary_html += f'<span class="sum-new">NEW ×{int(ctx["new_count"])}</span>'
+        dupe_note = " · 重复已叠放" if ctx["has_dupes"] else ""
+        header_html = (
+            f'<header class="board-head">'
+            f'<div class="head-brand"><span class="head-mark">✦</span>'
+            f'<span class="head-title">1000亿分之一 · 群友限定</span>'
+            f'<span class="head-meta">{esc(ctx["sender_name"])} · {int(ctx["total_pulls"])} 抽{dupe_note}</span></div>'
+            f'<div class="head-chips">{summary_html}</div>'
+            f"</header>"
+        )
+        footer_html = (
+            f'<footer class="board-foot">'
+            f'<span class="foot-sync">✓ 已实时同步至网页图鉴（不消耗网页卡包库存）</span>'
+            f'<span class="foot-quota">今日免费余量 {int(ctx["remaining"])}/{int(ctx["daily_limit"])} · 群友池 {int(ctx["pool_size"])} 人</span>'
+            f"</footer>"
+        )
+
+    stage_pad = f"{pad_x}px {pad_x}px {pad_x + 4}px" if single_mode else f"20px {pad_x}px 18px"
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -431,253 +494,326 @@ def render_draw_html(result: dict[str, Any], sender_name: str) -> str:
 <meta charset="utf-8">
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{
-    width: {canvas_width}px;
-    padding: 24px 24px 22px;
-    font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
-    color: #221b25;
-    background: radial-gradient(120% 80% at 50% 0%, #ffffff 0%, #f5f3ec 46%, #e4e0d5 100%);
+  html, body {{
+    margin: 0;
+    padding: 0;
+    background: {CHROMA_HEX};
+    font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }}
-  .board-head {{
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 13px 18px; margin-bottom: 18px; border-radius: 16px;
-    background: linear-gradient(150deg, #272053, #191433); color: #f7ecd0;
-    box-shadow: inset 0 0 0 1px #f3cf7a66, 0 10px 22px -14px #181036cc;
-  }}
-  .head-left {{ display: flex; flex-direction: column; gap: 3px; }}
-  .head-title {{ display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; letter-spacing: .08em; color: #fff6dc; }}
-  .head-star {{ color: #ffe293; }}
-  .head-sub {{ font-size: 11.5px; color: #d6ccee; letter-spacing: .04em; }}
-  .head-chips {{ display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }}
-  .sum-chip {{ display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; }}
-  .sum-chip.N {{ background: #e4dccd; color: #5b5246; }}
-  .sum-chip.R {{ background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }}
-  .sum-chip.SR {{ background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }}
-  .sum-chip.SSR {{ background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }}
-  .sum-chip.UR {{ background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }}
-  .sum-chip.new-chip {{ background: linear-gradient(108deg, #e0a943, #ffe9a6, #f0b83c); color: #2d1a05; }}
-  .grid {{ display: grid; grid-template-columns: repeat({columns}, minmax(0, 1fr)); gap: {grid_gap}; align-items: stretch; }}
-  .card-slot {{ position: relative; {slot_pad} }}
-  .stack-ghost {{ position: absolute; inset: {ghost_inset}; border-radius: 18px; pointer-events: none; }}
-  .stack-ghost.g1 {{ transform: translate(7px, 7px) rotate(1.1deg); opacity: 0.78; }}
-  .stack-ghost.g2 {{ transform: translate(13px, 13px) rotate(2.1deg); opacity: 0.48; }}
-  .stack-ghost.N {{ background: linear-gradient(160deg,#d8ccb6,#b4a68b); }}
-  .stack-ghost.R {{ background: linear-gradient(160deg,#6f9be0,#3562b0); }}
-  .stack-ghost.SR {{ background: linear-gradient(160deg,#8f68d6,#5c35a6); }}
-  .stack-ghost.SSR {{ background: linear-gradient(150deg,#e7b54a,#a66e10); }}
-  .stack-ghost.UR {{ background: linear-gradient(135deg,#f6b4d2,#ffe6a2,#a5ebd0,#b8b5f5); }}
-  .slab {{
-    position: relative; z-index: 2; height: 100%; border-radius: 18px; padding: 11px;
-    display: flex; flex-direction: column; gap: 10px;
-    box-shadow: 0 14px 26px -14px rgba(28, 20, 40, 0.42), inset 0 1.5px 0 rgba(255,255,255,0.8);
-  }}
-  .slab.N {{ background: linear-gradient(160deg,#fdf6e8,#e9dcc5); border: 1.5px solid #bda986; }}
-  .slab.R {{ background: linear-gradient(160deg,#e9f3ff,#b7d3fa); border: 1.5px solid #5c8cd8; }}
-  .slab.SR {{ background: linear-gradient(160deg,#f3e9ff,#cfb8f7); border: 1.5px solid #8258cf; }}
-  .slab.SSR {{ background: linear-gradient(150deg,#fff6cf,#f8d872 56%,#efb347); border: 1.5px solid #c98a1c; }}
-  .slab.UR {{ background: linear-gradient(135deg,#ffd9ea,#fff3c9 30%,#d5f7e6 55%,#d6e4ff 78%,#ecd9ff); border: 1.5px solid #9c79dc; }}
-  .badges-overlay {{ position: absolute; top: -8px; right: -6px; z-index: 5; display: flex; align-items: center; gap: 5px; }}
-  .new-pill {{ padding: 3px 9px; border-radius: 99px; font-size: 10.5px; font-weight: 900; letter-spacing: .1em; color: #2d1a05; background: linear-gradient(108deg, #e0a943, #ffe9a6, #f0b83c); border: 1.5px solid #fff8df; box-shadow: 0 4px 10px -4px rgba(130, 82, 10, 0.65); }}
-  .stack-pill {{ padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 900; letter-spacing: .04em; font-variant-numeric: tabular-nums; color: #ffe7a0; background: linear-gradient(180deg, #3d315a, #1d1633); border: 1.5px solid #f3cf7a; box-shadow: 0 6px 12px -4px rgba(24, 16, 48, 0.68); }}
-  .portrait-frame {{ border-radius: 12px; overflow: hidden; background: #1f1833; border: 1.5px solid #1c161f; box-shadow: 0 0 0 2px rgba(255,255,255,0.55), inset 0 2px 6px rgba(0,0,0,0.45); }}
-  .portrait-svg {{ display: block; width: 100%; height: auto; }}
-  .record {{
-    flex: 1; display: flex; flex-direction: column; gap: 8px; padding: {rec_pad}; border-radius: 11px;
-    background: linear-gradient(180deg, #fbf6ea, #f1e7d3); border: 1.5px solid #1c161f;
-    box-shadow: 0 0 0 2px rgba(255,255,255,0.55), inset 0 0 18px rgba(122,90,42,0.12);
-  }}
-  .slab.SSR .record {{ background: linear-gradient(180deg, #fff9e2, #f6e4b4); }}
-  .slab.UR .record {{ background: linear-gradient(135deg, #ffe7f1, #fff6d9 32%, #e2faee 58%, #e2ecff 82%, #f1e6ff); }}
-  .name-row {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }}
-  .name-wrap {{ display: flex; align-items: center; gap: 7px; min-width: 0; }}
-  .rarity-badge {{ flex: none; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 900; letter-spacing: .06em; }}
-  .rarity-badge.N {{ background: #e4dccd; color: #5b5246; }}
-  .rarity-badge.R {{ background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }}
-  .rarity-badge.SR {{ background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }}
-  .rarity-badge.SSR {{ background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }}
-  .rarity-badge.UR {{ background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }}
-  .card-name {{ font-size: {name_fs}; font-weight: 800; line-height: 1.15; color: #221b25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-  .card-score {{ flex: none; font-size: {score_fs}; font-weight: 800; font-variant-numeric: tabular-nums; color: #221b25; border-bottom: 2px dotted rgba(34,27,37,0.35); line-height: 1.1; }}
-  .card-role {{ font-size: 11px; color: #7b7082; margin-top: -3px; }}
-  .meta-bar {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid rgba(34,27,37,0.14); border-bottom: 1px solid rgba(34,27,37,0.14); padding: 5px 0; text-align: center; }}
-  .meta-bar.single {{ grid-template-columns: 1fr; }}
-  .meta-cell + .meta-cell {{ border-left: 1px solid rgba(34,27,37,0.12); }}
-  .meta-cell small {{ display: block; font-size: 9.5px; color: #7b7082; letter-spacing: .12em; }}
-  .meta-cell strong {{ display: block; font-size: 12px; font-weight: 800; color: #221b25; margin-top: 1px; }}
-  .meta-cell.mbti strong {{ color: #8a5a1c; letter-spacing: .1em; }}
-  .wish {{ padding-left: 9px; border-left: 2.5px solid rgba(150,103,44,0.58); font-size: {wish_fs}; line-height: 1.45; color: #3c3140; }}
-  .wish b {{ display: block; font-size: 9.5px; color: #96672c; letter-spacing: .14em; margin-bottom: 2px; }}
-  .radar-wrap {{ display: flex; justify-content: center; margin: 2px 0; }}
-  .radar-svg {{ width: 100%; max-width: {radar_max}; height: auto; display: block; }}
-  .tags-row {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 4px; border-top: 1px dashed rgba(34,27,37,0.14); }}
-  .ability-pill {{ display: inline-flex; align-items: stretch; border-radius: 5px; overflow: hidden; font-size: 10.5px; font-weight: 750; background: rgba(255,255,255,0.75); border: 1px solid rgba(34,27,37,0.16); }}
-  .ability-pill b {{ padding: 2px 5px; font-size: 9.5px; }}
-  .ability-pill.N b {{ background: #e4dccd; color: #5b5246; }}
-  .ability-pill.R b {{ background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }}
-  .ability-pill.SR b {{ background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }}
-  .ability-pill.SSR b {{ background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }}
-  .ability-pill.UR b {{ background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }}
-  .ability-pill span {{ padding: 2px 6px; color: #221b25; }}
-  .board-foot {{ margin-top: 16px; padding: 10px 14px; border-radius: 12px; background: #fffdf8; border: 1px solid #dfd1b6; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; color: #6b5b40; }}
-  .foot-sync {{ color: #246842; font-weight: 750; }}
-  .foot-quota {{ font-variant-numeric: tabular-nums; font-weight: 700; color: #221b25; }}
-</style>
-</head>
-<body>
-  <header class="board-head">
-    <div class="head-left">
-      <div class="head-title"><span class="head-star">✦</span><span>1000亿分之一 · 群友限定</span></div>
-      <div class="head-sub">{esc(ctx["sender_name"])}（{esc(ctx["username"])}） · 本次抽取 {int(ctx["total_pulls"])} 次{dupe_note}</div>
-    </div>
-    <div class="head-chips">{summary_html}</div>
-  </header>
-  <main class="grid">{"".join(cards_html_parts)}</main>
-  <footer class="board-foot">
-    <span class="foot-sync">✓ 已实时同步至网页图鉴（不消耗网页卡包库存）</span>
-    <span class="foot-quota">今日免费余量 {int(ctx["remaining"])} / {int(ctx["daily_limit"])} · 群友池 {int(ctx["pool_size"])} 人</span>
-  </footer>
-</body>
-</html>"""
-
-
-DRAW_HTML_TEMPLATE = """<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    width: {{ canvas_width }}px;
-    padding: 24px 24px 22px;
-    font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  #crop-root {{
+    display: inline-block;
+    width: {canvas_w}px;
+    padding: {stage_pad};
+    position: relative;
+    overflow: hidden;
     color: #221b25;
     background:
-      radial-gradient(120% 80% at 50% 0%, #ffffff 0%, #f5f3ec 46%, #e4e0d5 100%);
-  }
-  .board-head {
+      linear-gradient(#221b2508 1px, transparent 1px) 0 0 / 100% 36px,
+      linear-gradient(90deg, #221b2508 1px, transparent 1px) 0 0 / 36px 100%,
+      radial-gradient(130% 85% at 50% 0%, #ffffff 0%, #f5f4f0 42%, #e3e1da 100%);
+  }}
+
+  /* ---- rarity tokens (exact match to 01-fonts-and-base.css & 02-cards-and-ceremonies.css) ---- */
+  .N {{
+    --rc: #b4ad9f; --rd: #8d8678; --chip-ink: #6a6256;
+    --chip: linear-gradient(90deg, #d9d1c1, #f3ede1, #d9d1c1);
+    --glow: #b9c4d8; --glow2: #eef2f8;
+  }}
+  .R {{
+    --rc: #6ea8ff; --rd: #2f62b8; --chip-ink: #eef6ff;
+    --chip: linear-gradient(120deg, #1d4590, #4a86e6 55%, #1d4590);
+    --glow: #2f7bff; --glow2: #bcd9ff;
+  }}
+  .SR {{
+    --rc: #b78cff; --rd: #6b3fc0; --chip-ink: #f8efff;
+    --chip: linear-gradient(120deg, #4f2796, #9c6cf0 55%, #4f2796);
+    --glow: #8b4dff; --glow2: #e2ceff;
+  }}
+  .SSR {{
+    --rc: #f1c253; --rd: #b77a12; --chip-ink: #3a2500;
+    --chip: linear-gradient(120deg, #a86c0d, #f6d470 50%, #a86c0d);
+    --glow: #ff9f0a; --glow2: #ffe59a;
+  }}
+  .UR {{
+    --rc: #ffd9ec; --rd: #d6338a; --chip-ink: #ffffff;
+    --chip: linear-gradient(110deg, #ff3d7f, #ff9f0a, #f5c400, #18c98f, #2f9bff, #a855f7, #ff3d7f);
+    --glow: #ff3d9a; --glow2: #fff0a8;
+  }}
+
+  .rarity-frame {{ --slab: linear-gradient(160deg, #e4dccb, #cfc5b0); }}
+  .rarity-frame.R {{ --slab: linear-gradient(160deg, #4b82dc, #2a56a8); }}
+  .rarity-frame.SR {{ --slab: linear-gradient(160deg, #8d62e0, #5631a6); }}
+  .rarity-frame.SSR {{ --slab: linear-gradient(115deg, #a8720e, #f3cf68 22%, #fff3c2 36%, #d99f2a 52%, #f7dc86 70%, #a8720e); }}
+  .rarity-frame.UR {{ --slab: linear-gradient(115deg, #ff5fa2, #ffb74d 16%, #ffe76a 30%, #5fe3b0 46%, #56a8ff 62%, #b07bff 78%, #ff5fa2); }}
+
+  /* ---- multi-card archival header & footer ---- */
+  .board-head {{
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 13px 18px;
+    padding: 10px 15px;
     margin-bottom: 18px;
-    border-radius: 16px;
-    background: linear-gradient(150deg, #272053, #191433);
-    color: #f7ecd0;
-    box-shadow: inset 0 0 0 1px #f3cf7a66, 0 10px 22px -14px #181036cc;
-  }
-  .head-left { display: flex; flex-direction: column; gap: 3px; }
-  .head-title {
+    border-radius: 14px;
+    background: linear-gradient(180deg, #fffdf9, #f4eee1);
+    border: 1px solid #ddd0b7;
+    box-shadow: 0 2px 0 #d4c6ab, 0 10px 18px -14px #3a2a1a66, inset 0 1px 0 #ffffff;
+  }}
+  .head-brand {{
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 16px;
-    font-weight: 800;
-    letter-spacing: .08em;
-    color: #fff6dc;
-  }
-  .head-star { color: #ffe293; }
-  .head-sub {
-    font-size: 11.5px;
-    color: #d6ccee;
-    letter-spacing: .04em;
-  }
-  .head-chips {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-  .sum-chip {
+    min-width: 0;
+    white-space: nowrap;
+  }}
+  .head-mark {{
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    font-size: 12px;
+    color: #a7772f;
+    background: #ffffff;
+    border: 1px solid #a7772f44;
+    box-shadow: 0 1px 4px #00000014;
+    flex: none;
+  }}
+  .head-title {{
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    color: #221b25;
+  }}
+  .head-meta {{
+    font-size: 12px;
+    font-weight: 600;
+    color: #7b7384;
+    letter-spacing: .03em;
+    padding-left: 8px;
+    border-left: 1px solid #221b251c;
+  }}
+  .head-chips {{
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }}
+  .sum-chip {{
+    font-size: 11px !important;
+    padding: 3px 9px !important;
+    border-radius: 99px !important;
+  }}
+  .sum-new {{
+    display: inline-flex;
+    align-items: center;
     padding: 3px 9px;
     border-radius: 99px;
     font-size: 11px;
     font-weight: 800;
     letter-spacing: .04em;
-    font-variant-numeric: tabular-nums;
-  }
-  .sum-chip.N { background: #e4dccd; color: #5b5246; }
-  .sum-chip.R { background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }
-  .sum-chip.SR { background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }
-  .sum-chip.SSR { background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }
-  .sum-chip.UR { background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }
-  .sum-chip.new-chip {
-    background: linear-gradient(108deg, #e0a943, #ffe9a6, #f0b83c);
     color: #2d1a05;
-  }
+    background: linear-gradient(108deg, #e0a943, #ffe9a6, #f0b83c);
+    box-shadow: inset 0 1px 0 #ffffff88, 0 1px 3px #00000022;
+  }}
 
-  .grid {
-    display: grid;
-    grid-template-columns: repeat({{ columns }}, minmax(0, 1fr));
-    gap: {% if single_mode %}0{% else %}22px 18px{% endif %};
-    align-items: stretch;
-  }
+  .board-foot {{
+    margin-top: 16px;
+    padding: 8px 14px;
+    border-radius: 11px;
+    background: #fffdf8cc;
+    border: 1px solid #e1d5bd;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }}
+  .foot-sync {{ color: #246842; font-weight: 700; }}
+  .foot-quota {{ color: #6a5d48; font-weight: 700; font-variant-numeric: tabular-nums; }}
 
-  .card-slot {
+  /* ---- card layout ---- */
+  .cards-stage {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 24px {gap_x}px;
+  }}
+  .card-slot {{
     position: relative;
-    {% if not single_mode %}padding-bottom: 8px; padding-right: 8px;{% endif %}
-  }
-  .stack-ghost {
-    position: absolute;
-    inset: 0 {% if not single_mode %}8px 8px{% else %}0 0{% endif %} 0;
-    border-radius: 18px;
-    pointer-events: none;
-  }
-  .stack-ghost.g1 {
-    transform: translate(6px, 6px) rotate(1.1deg);
-    opacity: 0.72;
-  }
-  .stack-ghost.g2 {
-    transform: translate(11px, 11px) rotate(2.1deg);
-    opacity: 0.45;
-  }
-  .stack-ghost.N { background: linear-gradient(160deg,#d8ccb6,#b4a68b); }
-  .stack-ghost.R { background: linear-gradient(160deg,#6f9be0,#3562b0); }
-  .stack-ghost.SR { background: linear-gradient(160deg,#8f68d6,#5c35a6); }
-  .stack-ghost.SSR { background: linear-gradient(150deg,#e7b54a,#a66e10); }
-  .stack-ghost.UR { background: linear-gradient(135deg,#f6b4d2,#ffe6a2,#a5ebd0,#b8b5f5); }
+    isolation: isolate;
+    flex: none;
+  }}
 
-  .slab {
+  /* rarity aura glow */
+  .card-aura {{
+    position: absolute;
+    inset: -10px;
+    z-index: 0;
+    border-radius: 26px;
+    pointer-events: none;
+    filter: blur(18px);
+  }}
+  .card-aura.R {{ background: radial-gradient(closest-side, #2f7bff88, transparent 80%); opacity: .34; }}
+  .card-aura.SR {{ background: radial-gradient(closest-side, #8b4dff99, transparent 80%); opacity: .44; }}
+  .card-aura.SSR {{ background: radial-gradient(closest-side, #ffaa1a99, transparent 80%); opacity: .56; }}
+  .card-aura.UR {{ background: conic-gradient(from 30deg, #ff3d7f80, #ffb30080, #22d39a80, #2f9bff80, #a855f780, #ff3d7f80); opacity: .52; }}
+
+  /* stacked duplicate ghost cards */
+  .stack-ghost {{
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: {card_w}px;
+    height: {card_h}px;
+    border-radius: 13px;
+    background: var(--slab);
+    box-shadow: inset 0 0 0 1px #ffffff55, 0 8px 16px -10px #2a1c1070;
+    pointer-events: none;
+  }}
+  .stack-ghost.g1 {{ z-index: 1; transform: translate(7px, 7px) rotate(1.15deg); opacity: .88; }}
+  .stack-ghost.g2 {{ z-index: 0; transform: translate(13px, 13px) rotate(2.15deg); opacity: .60; }}
+
+  /* ---- exact 1:2 web collector card ---- */
+  .card {{
     position: relative;
     z-index: 2;
-    border-radius: 18px;
-    padding: 11px;
+    width: {card_w}px;
+    height: {card_h}px;
+    container-type: inline-size;
+    --card-font-scale: 1;
+    --ink: #221b25;
+    --muted: #221b25a6;
+    --bronze: #96672c;
+  }}
+  .card-shell {{
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 13px;
+    box-shadow:
+      0 2px 0 #f6f3ec,
+      0 4px 0 #c9c3b6,
+      0 20px 26px -12px #2a1c1075,
+      0 3px 7px #2a1c1030;
+  }}
+  .card-inner {{
+    position: relative;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    box-shadow: 0 14px 26px -14px rgba(28, 20, 40, 0.42), inset 0 1.5px 0 rgba(255,255,255,0.8);
-  }
-  .slab.N { background: linear-gradient(160deg,#fdf6e8,#e9dcc5); border: 1.5px solid #bda986; }
-  .slab.R { background: linear-gradient(160deg,#e9f3ff,#b7d3fa); border: 1.5px solid #5c8cd8; }
-  .slab.SR { background: linear-gradient(160deg,#f3e9ff,#cfb8f7); border: 1.5px solid #8258cf; }
-  .slab.SSR { background: linear-gradient(150deg,#fff6cf,#f8d872 56%,#efb347); border: 1.5px solid #c98a1c; }
-  .slab.UR { background: linear-gradient(135deg,#ffd9ea,#fff3c9 30%,#d5f7e6 55%,#d6e4ff 78%,#ecd9ff); border: 1.5px solid #9c79dc; }
-
-  .badges-overlay {
+    border-radius: 13px;
+    overflow: hidden;
+    color: var(--ink);
+    background: var(--slab);
+    box-shadow:
+      inset 0 0 0 1px #ffffff40,
+      inset 1px 1.5px 0 #ffffff8c,
+      inset -1px -1.5px 1px #00000047;
+  }}
+  /* linen emboss crosshatch */
+  .card-inner:before {{
+    content: "";
     position: absolute;
-    top: -8px;
-    right: -6px;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    border-radius: inherit;
+    background:
+      repeating-linear-gradient(0deg, #00000009 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, #00000009 0 1px, transparent 1px 3px);
+    mix-blend-mode: multiply;
+  }}
+  /* metallic specular foil sheen */
+  .card-inner:after {{
+    content: "";
+    position: absolute;
+    inset: 0;
     z-index: 5;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(112deg, transparent 28%, #ffffff38 42%, #ffffff10 49%, transparent 57%);
+  }}
+  .card.SSR .card-inner:after {{
+    background:
+      linear-gradient(112deg, transparent 28%, #ffffff52 42%, #ffffff14 49%, transparent 57%),
+      repeating-linear-gradient(58deg, #ffffff00 0 3px, #ffffff18 3px 4px, #ffffff00 4px 7px);
+  }}
+  .card.UR .card-inner:after {{
+    background:
+      linear-gradient(112deg, transparent 26%, #ff7ab855 36%, #ffd36e66 41%, #7ff0c466 46%, #7ab8ff66 51%, #c08bff55 56%, transparent 64%),
+      repeating-linear-gradient(58deg, #ff7ab814 0 10px, #7ab8ff14 10px 20px);
+  }}
+
+  /* SSR twinkles */
+  .twinkles {{ position: absolute; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; border-radius: inherit; }}
+  .twinkles i {{
+    position: absolute;
+    width: var(--s, 12px);
+    height: var(--s, 12px);
+    margin: calc(var(--s, 12px) / -2);
+    filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 4px #ffb52e);
+    opacity: .92;
+  }}
+  .twinkles i:before {{
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #fffbe8;
+    clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
+  }}
+  .twinkles i:after {{
+    content: "";
+    position: absolute;
+    inset: 33%;
+    border-radius: 50%;
+    background: #fff;
+  }}
+
+  /* UR motes */
+  .ur-motes {{ position: absolute; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; border-radius: inherit; }}
+  .ur-motes i {{
+    position: absolute;
+    width: calc(6px * var(--s));
+    height: calc(6px * var(--s));
+    border-radius: 50%;
+    background: hsl(var(--h) 95% 72%);
+    opacity: .82;
+    box-shadow: 0 0 6px hsl(var(--h) 95% 70%);
+  }}
+  .ur-motes i.star {{
+    width: calc(12px * var(--s));
+    height: calc(12px * var(--s));
+    border-radius: 0;
+    clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  }}
+
+  /* NEW / stack badges */
+  .badges-overlay {{
+    position: absolute;
+    top: -10px;
+    right: -8px;
+    z-index: 12;
     display: flex;
     align-items: center;
     gap: 5px;
-  }
-  .new-pill {
-    padding: 3px 9px;
+  }}
+  .new-pill {{
+    padding: 3px 10px;
     border-radius: 99px;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 900;
     letter-spacing: .1em;
     color: #2d1a05;
     background: linear-gradient(108deg, #e0a943, #ffe9a6, #f0b83c);
     border: 1.5px solid #fff8df;
-    box-shadow: 0 4px 10px -4px rgba(130, 82, 10, 0.65);
-  }
-  .stack-pill {
+    box-shadow: 0 4px 10px -3px rgba(130, 82, 10, 0.65);
+  }}
+  .stack-pill {{
     padding: 3px 10px;
     border-radius: 99px;
     font-size: 12px;
@@ -687,246 +823,461 @@ DRAW_HTML_TEMPLATE = """<!doctype html>
     color: #ffe7a0;
     background: linear-gradient(180deg, #3d315a, #1d1633);
     border: 1.5px solid #f3cf7a;
-    box-shadow: 0 6px 12px -4px rgba(24, 16, 48, 0.68);
-  }
+    box-shadow: 0 5px 12px -3px rgba(24, 16, 48, 0.72);
+  }}
 
-  .portrait-frame {
-    border-radius: 12px;
+  /* portrait (exact web double-bordered frame) */
+  .portrait {{
+    flex: 0 0 49cqi;
+    margin: 4cqi 4cqi 0;
+    border-radius: 2.4cqi;
+    position: relative;
     overflow: hidden;
-    background: #1f1833;
-    border: 1.5px solid #1c161f;
-    box-shadow: 0 0 0 2px rgba(255,255,255,0.55), inset 0 2px 6px rgba(0,0,0,0.45);
-  }
-  .portrait-svg {
-    display: block;
+    background: #2a2740;
+    box-shadow:
+      0 0 0 .7cqi #1c161f,
+      0 0 0 1.25cqi #ffffff8c,
+      0 1cqi 1.6cqi #00000059;
+  }}
+  .portrait canvas {{
     width: 100%;
-    height: auto;
-  }
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    image-rendering: crisp-edges;
+    image-rendering: pixelated;
+  }}
+  .portrait:after {{
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 2px 6px #00000080, inset 0 -1px 2px #ffffff40;
+    background: linear-gradient(120deg, #ffffff2e 0%, #ffffff0d 20%, transparent 36%);
+  }}
+  .portrait-meta {{
+    position: absolute;
+    z-index: 2;
+    left: 3.4cqi;
+    bottom: 2.6cqi;
+    pointer-events: none;
+  }}
+  .serial {{
+    font-size: clamp(7px, 2.9cqi, 9.5px);
+    font-weight: 750;
+    letter-spacing: .14em;
+    color: #ffffff;
+    text-shadow: 0 1px 3px #000000cc;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }}
 
-  .record {
+  /* record sheet (exact web archival card stock) */
+  .record {{
+    display: flex;
     flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: {% if single_mode %}14px 16px 15px{% else %}11px 13px 12px{% endif %};
-    border-radius: 11px;
-    background: linear-gradient(180deg, #fbf6ea, #f1e7d3);
-    border: 1.5px solid #1c161f;
-    box-shadow: 0 0 0 2px rgba(255,255,255,0.55), inset 0 0 18px rgba(122,90,42,0.12);
-  }
-  .slab.SSR .record { background: linear-gradient(180deg, #fff9e2, #f6e4b4); }
-  .slab.UR .record { background: linear-gradient(135deg, #ffe7f1, #fff6d9 32%, #e2faee 58%, #e2ecff 82%, #f1e6ff); }
-
-  .name-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .name-wrap {
-    display: flex;
-    align-items: center;
-    gap: 7px;
     min-width: 0;
-  }
-  .rarity-badge {
-    flex: none;
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 900;
-    letter-spacing: .06em;
-  }
-  .rarity-badge.N { background: #e4dccd; color: #5b5246; }
-  .rarity-badge.R { background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }
-  .rarity-badge.SR { background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }
-  .rarity-badge.SSR { background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }
-  .rarity-badge.UR { background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }
+    min-height: 0;
+    position: relative;
+    margin: 3.2cqi 4cqi 4cqi;
+    border-radius: 2.4cqi;
+    background: linear-gradient(180deg, #fbf6ea, #f1e7d3);
+    box-shadow:
+      0 0 0 .7cqi #1c161f,
+      0 0 0 1.25cqi #ffffff8c,
+      0 1cqi 1.6cqi #00000059,
+      inset 0 0 3cqi #7a5a2a26;
+  }}
+  .card.SSR .record {{
+    background: linear-gradient(180deg, #fff8de, #f7e6b6);
+  }}
+  .card.UR .record {{
+    background: linear-gradient(135deg, #ffe3ef, #fff5d2 30%, #dcf8ea 55%, #dce8ff 78%, #eedfff);
+  }}
+  .record-content {{
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    position: relative;
+    padding: 3cqi 4cqi 3cqi;
+    isolation: isolate;
+  }}
+  .record-content > * {{ flex-shrink: 0; }}
 
-  .card-name {
-    font-size: {% if single_mode %}22px{% else %}17px{% endif %};
+  /* rarity chip */
+  .rarity {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35em;
+    padding: .22em .5em;
+    border-radius: .32em;
+    font-size: 10px;
     font-weight: 800;
     line-height: 1.15;
-    color: #221b25;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    letter-spacing: .06em;
     white-space: nowrap;
-  }
-  .card-score {
+    color: var(--chip-ink);
+    background: var(--chip);
+    box-shadow: inset 0 1px 0 #ffffff66, inset 0 -1px 0 #00000026;
+  }}
+  .rarity.UR {{
+    color: #ffffff;
+    text-shadow: 0 1px 1.5px #00000080;
+  }}
+
+  /* name row */
+  .name-row {{
+    display: flex;
+    align-items: flex-start;
+    gap: 2cqi;
+  }}
+  .name-grade {{
     flex: none;
-    font-size: {% if single_mode %}22px{% else %}18px{% endif %};
+    font-size: calc(clamp(13px, 6.2cqi, 20px) * var(--card-font-scale));
+    padding: .16em .42em .14em;
+    border-radius: .26em;
+    letter-spacing: .03em;
+    line-height: 1.05;
+    margin-top: .18em;
+    box-shadow: inset 0 1px 0 #ffffff80, inset 0 -1.5px 0 #00000026, 0 1.5px 3px #00000040;
+  }}
+  .record h2 {{
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: calc(clamp(18px, 8.2cqi, 27px) * var(--card-font-scale));
+    line-height: 1.14;
+    font-weight: 800;
+    letter-spacing: .01em;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }}
+  .card-score {{
+    flex: none;
+    font-size: calc(clamp(18px, 8.2cqi, 27px) * var(--card-font-scale));
+    line-height: 1.12;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
-    color: #221b25;
-    border-bottom: 2px dotted rgba(34,27,37,0.35);
-    line-height: 1.1;
-  }
-  .card-role {
-    font-size: 11px;
-    color: #7b7082;
-    margin-top: -3px;
-  }
+    padding: 0 .1em;
+    border-bottom: 2px dotted #221b2550;
+  }}
+  .card.N .card-score {{ color: #5b5048; }}
+  .card.R .card-score {{ color: #2459b8; }}
+  .card.SR .card-score {{ color: #6a3cc9; }}
+  .card.SSR .card-score {{ color: #a66b06; }}
+  .card.UR .card-score {{
+    background: linear-gradient(110deg, #e11d74, #e07a00, #0f9d6e, #2563eb, #8b3df0, #e11d74);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }}
 
-  .meta-bar {
+  .origin {{
+    margin: 1.5cqi 0 0;
+    font-size: calc(clamp(9.5px, 3.85cqi, 12px) * var(--card-font-scale));
+    line-height: 1.45;
+    color: var(--muted);
+  }}
+
+  /* group birthday / MBTI bar */
+  .life {{
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-top: 1px solid rgba(34,27,37,0.14);
-    border-bottom: 1px solid rgba(34,27,37,0.14);
-    padding: 5px 0;
+    margin: 2.8cqi 0 0;
+    border-top: 1px solid #221b2526;
+    border-bottom: 1px solid #221b2526;
+  }}
+  .life.single {{ grid-template-columns: 1fr; }}
+  .life div {{
+    padding: 1.9cqi 0 1.7cqi;
     text-align: center;
-  }
-  .meta-bar.single { grid-template-columns: 1fr; }
-  .meta-cell + .meta-cell { border-left: 1px solid rgba(34,27,37,0.12); }
-  .meta-cell small { display: block; font-size: 9.5px; color: #7b7082; letter-spacing: .12em; }
-  .meta-cell strong { display: block; font-size: 12px; font-weight: 800; color: #221b25; margin-top: 1px; }
-  .meta-cell.mbti strong { color: #8a5a1c; letter-spacing: .1em; }
-
-  .wish {
-    padding-left: 9px;
-    border-left: 2.5px solid rgba(150,103,44,0.58);
-    font-size: {% if single_mode %}12px{% else %}11px{% endif %};
-    line-height: 1.45;
-    color: #3c3140;
-  }
-  .wish b {
-    display: block;
-    font-size: 9.5px;
-    color: #96672c;
+    min-width: 0;
+  }}
+  .life div + div {{ border-left: 1px solid #221b251c; }}
+  .life dt {{
+    font-size: calc(clamp(8px, 3.2cqi, 10px) * var(--card-font-scale));
     letter-spacing: .14em;
-    margin-bottom: 2px;
-  }
+    color: var(--muted);
+  }}
+  .life dd {{
+    margin: .45cqi 0 0;
+    font-size: calc(clamp(9.5px, 4.1cqi, 13px) * var(--card-font-scale));
+    font-weight: 800;
+    line-height: 1.25;
+    white-space: nowrap;
+  }}
+  .life dd strong {{ font-size: 1.12em; font-variant-numeric: tabular-nums; }}
+  .life .mbti-val {{ letter-spacing: .12em; color: #8a5a1c; }}
 
-  .radar-wrap {
-    display: flex;
-    justify-content: center;
-    margin: 2px 0;
-  }
-  .radar-svg {
-    width: 100%;
-    max-width: {% if single_mode %}256px{% else %}214px{% endif %};
-    height: auto;
+  /* wish */
+  .wish {{
+    margin: 2.8cqi 0 0;
+    padding-left: 2.6cqi;
+    border-left: 2px solid #96672c88;
+    color: #3c3140;
+    font-size: calc(clamp(10px, 4.1cqi, 12.5px) * var(--card-font-scale));
+    line-height: 1.48;
+    overflow-wrap: anywhere;
+  }}
+  .wish b {{
     display: block;
-  }
+    font-size: .8em;
+    letter-spacing: .16em;
+    color: var(--bronze);
+    margin-bottom: 1px;
+  }}
 
-  .tags-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-top: auto;
-    padding-top: 4px;
-    border-top: 1px dashed rgba(34,27,37,0.14);
-  }
-  .ability-pill {
-    display: inline-flex;
-    align-items: stretch;
-    border-radius: 5px;
-    overflow: hidden;
-    font-size: 10.5px;
-    font-weight: 750;
-    background: rgba(255,255,255,0.75);
-    border: 1px solid rgba(34,27,37,0.16);
-  }
-  .ability-pill b {
-    padding: 2px 5px;
-    font-size: 9.5px;
-  }
-  .ability-pill.N b { background: #e4dccd; color: #5b5246; }
-  .ability-pill.R b { background: linear-gradient(120deg,#1d4590,#3f78d6); color: #eef6ff; }
-  .ability-pill.SR b { background: linear-gradient(120deg,#4f2796,#8d5fe0); color: #f8efff; }
-  .ability-pill.SSR b { background: linear-gradient(120deg,#a86c0d,#f3cf68,#a86c0d); color: #3a2500; }
-  .ability-pill.UR b { background: linear-gradient(110deg,#ffb3d1,#ffe7a3,#a8f0d2,#a9c8ff,#dcb2ff); color: #2b1c40; }
-  .ability-pill span { padding: 2px 6px; color: #221b25; }
-
-  .board-foot {
-    margin-top: 16px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    background: #fffdf8;
-    border: 1px solid #dfd1b6;
+  /* exact web radar with HTML overlay labels */
+  .attributes {{
+    flex: 1 0 auto;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 11.5px;
-    color: #6b5b40;
-  }
-  .foot-sync { color: #246842; font-weight: 750; }
-  .foot-quota { font-variant-numeric: tabular-nums; font-weight: 700; color: #221b25; }
+    margin: 1.8cqi 0 0;
+  }}
+  .radar {{
+    position: relative;
+    flex: 1;
+    width: 100%;
+    aspect-ratio: 240 / 160;
+    margin: 0 auto;
+  }}
+  .radar svg {{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }}
+  .radar-grid, .radar-axis {{
+    fill: none;
+    stroke: #221b25;
+    stroke-opacity: .13;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }}
+  .radar-limit {{ stroke-opacity: .34; }}
+  .radar-shape {{
+    fill: #96672c26;
+    stroke: #7d5220;
+    stroke-width: 1.45;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }}
+  .radar-dot {{
+    fill: var(--rd, #7d5220);
+    stroke: #fffdf6;
+    stroke-width: 1;
+  }}
+  .radar-dot.N {{ fill: #7d5220; }}
+
+  .radar-label {{
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    white-space: nowrap;
+    font-size: calc(clamp(8.5px, 3.6cqi, 11px) * var(--card-font-scale));
+    line-height: 1.15;
+    color: var(--muted);
+    letter-spacing: .06em;
+  }}
+  .radar-label[data-attribute="0"],
+  .radar-label[data-attribute="3"] {{
+    flex-direction: row;
+    gap: 4px;
+  }}
+  .radar-readout {{
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    letter-spacing: 0;
+  }}
+  .radar-label b {{
+    color: var(--ink);
+    font-size: 1.24em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }}
+  .radar-label:not(.N) b {{ color: var(--rd); }}
+  .radar-label.UR b {{
+    background: linear-gradient(110deg, #e11d74, #e07a00, #0f9d6e, #2563eb, #8b3df0, #e11d74);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }}
+  .radar-readout .rarity {{
+    font-size: .76em;
+    padding: .12em .34em;
+    letter-spacing: .03em;
+  }}
+
+  /* exact web talents section & full-metallic ability chips */
+  .tags-heading {{
+    display: flex;
+    align-items: center;
+    gap: 2.4cqi;
+    margin-top: 1.6cqi;
+    font-size: calc(clamp(8px, 3.2cqi, 10px) * var(--card-font-scale));
+    letter-spacing: .2em;
+    color: var(--muted);
+  }}
+  .tags-heading strong {{ font-weight: 500; }}
+  .tags-heading:after {{ content: ""; flex: 1; height: 1px; background: #221b2520; }}
+
+  .tag-row {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.8cqi;
+    margin-top: 1.8cqi;
+  }}
+  .tag-row.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .no-rare {{ margin: 1.4cqi 0 0; color: var(--muted); font-size: 11px; }}
+
+  .ability-tag {{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.5cqi;
+    min-width: 0;
+    width: 100%;
+    padding: 1.3cqi 1.8cqi;
+    border-radius: 1.8cqi;
+    font-size: calc(clamp(10px, 4.1cqi, 13px) * var(--card-font-scale));
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--chip-ink);
+    background:
+      linear-gradient(105deg, transparent 28%, #ffffff75 46%, #ffffff22 52%, transparent 66%),
+      var(--chip);
+    box-shadow: inset 0 1px 0 #ffffff66, inset 0 -1.5px 0 #00000030, 0 1.5px 3px #0000002e;
+    overflow: hidden;
+  }}
+  .ability-tag.SSR {{ text-shadow: 0 1px 1px #0000004d; }}
+  .ability-tag.UR {{ color: #ffffff; text-shadow: 0 1px 2px #00000099; }}
+  .ability-tag b {{
+    flex: none;
+    background: linear-gradient(#00000038, #00000038), var(--chip);
+    color: #ffffff;
+    text-shadow: 0 1px 1px #00000059;
+    padding: .18em .38em;
+    border-radius: .32em;
+    font-size: .72em;
+    letter-spacing: .04em;
+    box-shadow: inset 0 0 0 1px #ffffff40, 0 1px 2px #00000033;
+  }}
+  .ability-tag span {{
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: inherit;
+  }}
 </style>
 </head>
 <body>
-  <header class="board-head">
-    <div class="head-left">
-      <div class="head-title"><span class="head-star">✦</span><span>1000亿分之一 · 群友限定</span></div>
-      <div class="head-sub">{{ sender_name }}（{{ username }}） · 本次抽取 {{ total_pulls }} 次{% if has_dupes %} · 重复卡已叠放{% endif %}</div>
-    </div>
-    <div class="head-chips">
-      {% for chip in summary_chips %}
-        <span class="sum-chip {{ chip.key }}">{{ chip.key }} ×{{ chip.count }}</span>
-      {% endfor %}
-      {% if new_count > 0 %}
-        <span class="sum-chip new-chip">NEW ×{{ new_count }}</span>
-      {% endif %}
-    </div>
-  </header>
-
-  <main class="grid">
-    {% for c in cards %}
-      <div class="card-slot">
-        {% if c.stack_count >= 3 %}<div class="stack-ghost g2 {{ c.tier_key }}"></div>{% endif %}
-        {% if c.stack_count >= 2 %}<div class="stack-ghost g1 {{ c.tier_key }}"></div>{% endif %}
-        <article class="slab {{ c.tier_key }}">
-          {% if c.is_new or c.stack_count > 1 %}
-            <div class="badges-overlay">
-              {% if c.is_new %}<span class="new-pill">NEW</span>{% endif %}
-              {% if c.stack_count > 1 %}<span class="stack-pill">×{{ c.stack_count }}</span>{% endif %}
-            </div>
-          {% endif %}
-          <div class="portrait-frame">{{ c.portrait_svg | safe }}</div>
-          <div class="record">
-            <div class="name-row">
-              <div class="name-wrap">
-                <span class="rarity-badge {{ c.tier_key }}">{{ c.tier_key }}</span>
-                <span class="card-name">{{ c.name }}</span>
-              </div>
-              <span class="card-score">{{ c.score }}</span>
-            </div>
-            <div class="card-role">{{ c.role }}</div>
-
-            {% if c.birthday or c.mbti %}
-              <div class="meta-bar {% if not (c.birthday and c.mbti) %}single{% endif %}">
-                {% if c.birthday %}
-                  <div class="meta-cell"><small>生日</small><strong>{{ c.birthday }}</strong></div>
-                {% endif %}
-                {% if c.mbti %}
-                  <div class="meta-cell mbti"><small>MBTI</small><strong>{{ c.mbti }}</strong></div>
-                {% endif %}
-              </div>
-            {% endif %}
-
-            {% if c.wish %}
-              <div class="wish"><b>此刻的愿望</b>「{{ c.wish }}」</div>
-            {% endif %}
-
-            <div class="radar-wrap">{{ c.radar_svg | safe }}</div>
-
-            {% if c.tags %}
-              <div class="tags-row">
-                {% for t in c.tags %}
-                  <span class="ability-pill {{ t.tier_key }}"><b>{{ t.tier_key }}</b><span>{{ t.name }}</span></span>
-                {% endfor %}
-              </div>
-            {% endif %}
-          </div>
-        </article>
-      </div>
-    {% endfor %}
-  </main>
-
-  <footer class="board-foot">
-    <span class="foot-sync">✓ 已实时同步至网页图鉴（不消耗网页卡包库存）</span>
-    <span class="foot-quota">今日免费余量 {{ remaining }} / {{ daily_limit }} · 群友池 {{ pool_size }} 人</span>
-  </footer>
+  <div id="crop-root">
+    {header_html}
+    <main class="cards-stage">{"".join(cards_html_parts)}</main>
+    {footer_html}
+  </div>
+  <script>{px_engine_js}</script>
+  <script>
+    (function(){{
+      var cards = {px_json};
+      if (typeof window.__render100bPortraits === 'function') {{
+        window.__render100bPortraits(cards);
+      }}
+      // Auto-scale card record text if wish/name is extra long so 1:2 card never clips
+      document.querySelectorAll('.card').forEach(function(cardEl){{
+        var content = cardEl.querySelector('.record-content');
+        if (!content || !content.clientHeight) return;
+        var last = content.lastElementChild;
+        if (!last) return;
+        var cs = getComputedStyle(content);
+        var limit = content.clientHeight - (parseFloat(cs.paddingBottom) || 0);
+        if (last.offsetTop + last.offsetHeight <= limit + 2) return;
+        var low = 17, high = 25;
+        while (high - low > 1) {{
+          var step = Math.floor((low + high) / 2);
+          cardEl.style.setProperty('--card-font-scale', Math.max(0.68, step / 25).toFixed(3));
+          if (last.offsetTop + last.offsetHeight <= limit + 2) low = step;
+          else high = step;
+        }}
+        cardEl.style.setProperty('--card-font-scale', Math.max(0.68, low / 25).toFixed(3));
+      }});
+    }})();
+  </script>
 </body>
-</html>
-"""
+</html>"""
+
+
+def crop_rendered_image(image_path: str) -> str:
+    """Trim pure chroma-key (#ff00ff) margins around #crop-root to zero whitespace."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return image_path
+
+    path = Path(image_path)
+    if not path.exists():
+        return image_path
+
+    try:
+        with Image.open(path) as img:
+            rgb = img.convert("RGB")
+            w, h = rgb.size
+            if w < 16 or h < 16:
+                return image_path
+            px = rgb.load()
+            if px is None:
+                return image_path
+
+            def is_chroma(r: int, g: int, b: int) -> bool:
+                return r >= 242 and g <= 14 and b >= 242
+
+            # Fast scan from each edge using middle/quarter probe lines + full verification
+            # Find leftmost non-chroma column
+            left = 0
+            while left < w:
+                if any(not is_chroma(*px[left, y]) for y in range(0, h, max(1, h // 64))):
+                    break
+                left += 1
+            right = w - 1
+            while right > left:
+                if any(not is_chroma(*px[right, y]) for y in range(0, h, max(1, h // 64))):
+                    break
+                right -= 1
+            top = 0
+            while top < h:
+                if any(not is_chroma(*px[x, top]) for x in range(left, right + 1, max(1, (right - left) // 64))):
+                    break
+                top += 1
+            bottom = h - 1
+            while bottom > top:
+                if any(not is_chroma(*px[x, bottom]) for x in range(left, right + 1, max(1, (right - left) // 64))):
+                    break
+                bottom -= 1
+
+            # Shave 1px inward on edges that touched chroma to eliminate any subpixel magenta fringe
+            if left > 0 and right - left > 4:
+                left += 1
+            if right < w - 1 and right - left > 4:
+                right -= 1
+            if top > 0 and bottom - top > 4:
+                top += 1
+            if bottom < h - 1 and bottom - top > 4:
+                bottom -= 1
+
+            if right - left >= 32 and bottom - top >= 32 and (left > 0 or top > 0 or right < w - 1 or bottom < h - 1):
+                cropped = rgb.crop((left, top, right + 1, bottom + 1))
+                cropped.save(path, format="PNG", optimize=True)
+    except Exception:
+        return image_path
+    return image_path
