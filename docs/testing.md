@@ -8,18 +8,18 @@ Name the behavior or invariant at risk before writing a test. Choose the lowest 
 
 | Risk shape | Primary evidence |
 |---|---|
-| Pure logic, decisions, and state transitions | Focused unit tests at the owning code area |
-| Module contracts, persistence, files, queues, or framework composition | Integration tests with real owned modules and only unstable external boundaries replaced |
-| Public CLI/API/UI entry points and cross-system flows | End-to-end tests through the shipped entry point with externally inspected results |
-| Security boundaries, migrations, and escaped incidents | The lowest sufficient primary test plus narrowly justified defense in depth |
+| Pure logic, decisions, and state transitions | Colocated Vitest unit tests in `src/core/__tests__/` |
+| Module contracts, TypeScript interfaces, bundle output | `pnpm build` (`tsc --noEmit && vite build`) + `node scripts/verify-app.mjs` |
+| Public UI entry points and cross-system flows | Headless Chromium E2E against the built `dist/` bundle |
+| Governance & documentation integrity | `node scripts/run-gates.mjs` |
 
 ## Test topology
 
-- **Fast static & contract gate (`node scripts/verify-app.mjs`)**: Zero-dependency Node >= 18 verification script that parses every `<script>` block inside root `index.html` with `new Function(...)`, checks required root assets and documentation files, and asserts core structural invariants (root routing without `/multi`, 3-minute shelf interval, `group` pack in `gold` shelf pool, no leaked psychometric subtext markers in frontend survey strings, admin passphrase gate isolation, sticky `.multi-actions`, and fuzzy binder search index).
+- **Unit tests (`pnpm test` / Vitest)**: Fast deterministic unit tests colocated under `src/core/__tests__/` covering `market-rules.ts` (3-min shelf cadence, parallel `goldFamous`/`group` milestone claims, cooldown math), `admin-auth.ts` (passphrase verification, session isolation, updates), `binder-search.ts` (4-tier fuzzy matching, Unicode/S2T normalization, Damerau–Levenshtein typos, rarity token filters), and `group-psychometrics.ts` (deterministic scoring, Q19 L-scale compression including option `0`, extreme-trait weighting, roster signature invalidation).
+- **Type-check & build (`pnpm build`)**: Strict `tsc --noEmit` plus Vite production bundling into `dist/` with explicit chunk splitting (`vendor-react`, `data-historical`, `data-i18n`, `game-engine`) and hashed `.woff` font assets.
+- **Static & bundle contract gate (`node scripts/verify-app.mjs`)**: Zero-dependency Node >= 18 script asserting modular source invariants (3-minute shelf interval, `group` pack in `gold` shelf pool, zero leaked psychometric subtext markers in `src/data/group-questions.ts`, `<dialog closedby="any">`, external `.woff` fonts + `font-size-adjust`, sticky `.multi-actions`, `content-visibility: auto`) and built `dist/` completeness (`base: './'` relative URLs, `.nojekyll`, companion pages, hashed chunks & fonts).
 - **Governance gates (`node scripts/run-gates.mjs`)**: Verifies `.repo-seed/manifest.json` integrity, relative documentation links, placeholder hygiene, MADR decision format, spec contracts, and postmortem records.
-- **Browser end-to-end verification (on UI / rendering / layout changes)**: Headless Chromium against a local static HTTP server (`python3 -m http.server 8080 --bind 127.0.0.1`) at both desktop (`1280×860`) and mobile (`430×900`) viewports, checking zero console/runtime errors, WebGL pack rendering, 10-pull sticky bar geometry, market timers/claims, summon ceremony transitions, and role-gated admin controls.
-
-Follow the ecosystem's discoverable convention rather than forcing a universal tree. Colocated unit tests are valid where idiomatic; cross-module and system tests belong in clearly named repository-level roots. Keep a fixture beside the test that owns it and promote it to shared infrastructure only when multiple contracts genuinely share it.
+- **Browser end-to-end verification (`pnpm test:e2e` / `node scripts/verify-e2e.mjs`)**: Zero-dependency Node >= 22 CDP suite that serves `dist/` on an ephemeral local port and drives headless Chromium/Chrome across desktop (`1280×860`) and mobile (`430×900`) viewports, asserting external WOFF font loading, `<dialog closedby="any">`, WebGL pack rendering, single/multi draw, favorites, fuzzy binder search, multi-language switching, trophy/data dialogs, 3-minute market claims, Group Limited Pack survey → summon ceremony → 3D card reveal → passphrase-gated admin console, `localStorage` reload persistence, mobile sticky bar geometry, and zero console/network errors. Runs automatically in CI on every push and pull request.
 
 ## Evidence rules
 

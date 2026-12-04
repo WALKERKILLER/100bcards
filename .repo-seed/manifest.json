@@ -75,7 +75,8 @@
       "path": "docs/development.md",
       "sha256": "84c64b361b2c249956bcb9c0cc78737352baf64ad209d644eff21f77e4a3fe52",
       "category": "docs",
-      "capability": "baseline"
+      "capability": "baseline",
+      "userModified": true
     },
     {
       "path": "docs/testing.md",
@@ -180,7 +181,8 @@
       "path": ".github/pull_request_template.md",
       "sha256": "5b2db85304170bc600cbb68b98a6d758dfdc5cd6dc51a85677df111cf2720ff0",
       "category": "github",
-      "capability": "baseline"
+      "capability": "baseline",
+      "userModified": true
     },
     {
       "path": ".github/ISSUE_TEMPLATE/bug.md",
@@ -267,7 +269,8 @@
       "sha256": "2a52b127329ced744c484d222b2b3d6a6a4de5472791ae631bc30f5a031dfc83",
       "category": "github",
       "extension": "ci",
-      "capability": "ci"
+      "capability": "ci",
+      "userModified": true
     },
     {
       "path": "SECURITY.md",
@@ -288,7 +291,8 @@
       "sha256": "785b012c560129964a64209d4badc695ea0595d5b9e8a066f29c2ad340ca5a07",
       "category": "meta",
       "extension": "codeowners",
-      "capability": "codeowners"
+      "capability": "codeowners",
+      "userModified": true
     }
   ],
   "artifactPolicy": {

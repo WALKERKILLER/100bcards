@@ -1,0 +1,31 @@
+{
+  "name": "100bcards",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.24.0",
+  "description": "Offline-first 1 in 100 Billion card-drawing web game with 10-pull ceremonies, fuzzy binder search, and a psychometric Group Limited Pack",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8080",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 8080",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/verify-e2e.mjs",
+    "verify": "node scripts/run-gates.mjs && pnpm test && pnpm build && node scripts/verify-app.mjs",
+    "verify:full": "pnpm verify && pnpm test:e2e"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}

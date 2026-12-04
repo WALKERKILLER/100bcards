@@ -8,15 +8,19 @@
 
 <h1>1 in 100 Billion · 1000亿分之一</h1>
 
-<p><strong>An offline-first card-drawing web game across all of human history — enhanced with 10-pull ceremonies, fuzzy binder search, and a custom Group Limited Pack</strong><br />
+<p><strong>An offline-first card-drawing web game across all of human history — enhanced with 10-pull ceremonies, fuzzy binder search, a custom Group Limited Pack, and a modular Vite + React + TypeScript architecture</strong><br />
 <sub>Draw one person from every human who ever lived, or summon your own friends as collectible pixel-art cards</sub></p>
 
 <p>
 <a href="https://github.com/WALKERKILLER/100bcards/stargazers"><img height="22" src="https://m3-markdown-badges.vercel.app/stars/3/3/WALKERKILLER/100bcards" alt="Stars" /></a>
 &nbsp;
-<a href="https://developer.mozilla.org/en-US/docs/Web/HTML"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/HTML5/html53.svg" alt="HTML5" /></a>
+<a href="https://react.dev"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/React/react3.svg" alt="React" /></a>
 &nbsp;
-<a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/JavaScript/javascript3.svg" alt="JavaScript" /></a>
+<a href="https://www.typescriptlang.org"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/TypeScript/typescript3.svg" alt="TypeScript" /></a>
+&nbsp;
+<a href="https://developer.mozilla.org/en-US/docs/Web/HTML"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/HTML/html3.svg" alt="HTML" /></a>
+&nbsp;
+<a href="https://developer.mozilla.org/en-US/docs/Web/CSS"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/CSS/css3.svg" alt="CSS" /></a>
 &nbsp;
 <a href="https://nodejs.org"><img height="22" src="https://ziadoua.github.io/m3-Markdown-Badges/badges/NodeJS/nodejs3.svg" alt="Node.js" /></a>
 &nbsp;
@@ -34,10 +38,11 @@
 
 </div>
 
-> **Edition note**: This repository ships our enhanced **multi-draw edition directly at the root route (`/`)** — no `/multi` subpath needed. Everything runs locally in the browser right now, and the codebase is structured with [`repo-seed`](https://github.com/EricSanchezok/repo-seed) governance so upcoming **user accounts and cloud sync** can land cleanly through approved specs and gates.
+> **Edition & architecture note**: This repository ships our enhanced **multi-draw edition directly at the root route (`/`)** — no `/multi` subpath needed. The frontend has been modernized from a monolithic single HTML file into a **Vite 6 + TypeScript 5 + React 19 + Zustand + Vitest** modular codebase ([ADR-0005](docs/decisions/0005-vite-react-typescript-modular-architecture.md)), while compiling to a purely static `dist/` bundle (`base: './'`) that still runs 100% locally in the browser and is governed by [`repo-seed`](https://github.com/EricSanchezok/repo-seed) for upcoming **user accounts and cloud sync**.
 
 ## Highlights
 
+- **Modular Frontend & Fast Static Caching**: Built with **Vite 6 + TypeScript 5 + React 19 + Zustand + Vitest**, splitting external `.woff` fonts, domain CSS modules, immutable historical/i18n chunks, pure unit-tested domain logic (`src/core/`), and the 60fps WebGL/Canvas/Audio engine (`src/engine/`).
 - **Gacha-grade Single & 10-Pull Experience**: Redesigned archive-ticket pack stock counter, dual pull controls (`Single` / `10-Pull`), a 3-act fullscreen opening ceremony with rarity color-shift suspense, responsive `5×2` desktop / `2×5` mobile 3D card-flip reveal grids, and a **viewport-sticky bottom action bar** on mobile so `Home` and `10-Pull Again` stay within thumb reach without scrolling.
 - **Group Limited Pack (`群友限定包`)**:
   - Custom starry indigo-gold 3D WebGL booster pack artwork and an elevated collector's showcase banner in the Market displaying the live card pool size (`包内 N 张`).
@@ -47,21 +52,25 @@
   - **Role-gated Admin Console**: ordinary participants see a clean, distraction-free survey view; roster management (search, card preview, JSON pool export/import, removal, wipe, passphrase change) is isolated behind an admin passphrase gate ready to upgrade into server-backed account RBAC.
 - **Fast Fuzzy Binder Search**: Memory-cached normalized index with idle warmup, Unicode NFKD / full-width / Simplified–Traditional CJK normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, exact rarity filters (`N`/`R`/`SR`/`SSR`/`UR`), match highlighting, and IME composition guards.
 - **Balanced Rotating Market**: Restores the original 3-column 6-slot rotating shelf and 5-minute basic-pack cadence while shortening the shelf reset interval to **3 minutes**; `群友限定包` shares the exact same `gold`-tier shelf probability and level-milestone free-claim progression as `黄金名人包`.
-- **Zero-dependency Offline Play & Save Portability**: Everything lives in a single `index.html` with 17 UI languages and full JSON save export/import/reset (`localStorage` key `human-archive-pixel-2`).
+- **Offline Play & Save Portability**: Supports 17 UI languages and full JSON save export/import/reset (`localStorage` key `human-archive-pixel-2`), with full backward compatibility for existing saves.
 
 ## Quick Start
 
-No build step or runtime dependencies are required to play.
+Requires Node.js >= 20 and `pnpm`.
 
 ```bash
 git clone https://github.com/WALKERKILLER/100bcards.git
 cd 100bcards
 
-# Serve directly at the root path (http://127.0.0.1:8080/)
-python3 -m http.server 8080 --bind 127.0.0.1
-```
+pnpm install
 
-Or open `index.html` directly in any modern browser.
+# Start Vite dev server with HMR at http://127.0.0.1:8080/
+pnpm dev
+
+# Or build the self-contained static bundle into dist/ and preview
+pnpm build
+pnpm preview
+```
 
 > **Local admin preview**: inside the Group Limited Pack page (`群友问卷`), click **管理员** in the top-right corner to unlock the roster management console. The default local preview passphrase is `100b-admin` (changeable in the admin console; will transition to server authentication once the account & cloud-sync milestone lands).
 
@@ -69,24 +78,26 @@ Or open `index.html` directly in any modern browser.
 
 ```text
 100bcards/
-├── index.html                  # Root-routed single-file game (HTML + CSS + WebGL/Canvas + JS)
-├── privacy.html                # Companion static pages & stylesheet
-├── terms.html
-├── contact.html
-├── site.css
-├── .nojekyll                   # Direct GitHub Pages static hosting
+├── index.html                  # Minimal Vite HTML entry point
+├── package.json                # pnpm scripts & dependencies (Vite 6, React 19, TS 5, Zustand 5, Vitest)
+├── vite.config.ts              # Static relative build (base: './') & chunk splitting
+├── public/                     # Static companion pages (privacy/terms/contact/site.css/.nojekyll)
+├── src/
+│   ├── main.tsx                # React 19 bootstrap & modular CSS imports
+│   ├── App.tsx                 # App shell wiring Zustand & engine lifecycle
+│   ├── assets/fonts/           # Externalized Archive WOFF fonts
+│   ├── styles/                 # 5 domain-scoped CSS stylesheets
+│   ├── components/             # React 19 shell & ceremony overlays
+│   ├── stores/                 # Zustand reactive store (cloud-sync seam)
+│   ├── core/                   # Pure TypeScript rules + colocated Vitest unit tests (__tests__/)
+│   ├── data/                   # Code-split historical, i18n, and questionnaire datasets
+│   └── engine/                 # Imperative WebGL / Canvas / Web Audio runtime
 ├── assets/                     # Repository preview media
 ├── questionnaire/              # Psychometric design reference for the Group Limited Pack
 ├── .agents/skills/             # Resident agent skills (repo-review, repo-decisions, repo-governance)
 ├── .github/                    # CI workflow, issue & PR templates
 ├── .repo-seed/                 # repo-seed governance manifest & upgrade strategy
-├── docs/
-│   ├── architecture.md         # Module map, seams, and future cloud-sync boundaries
-│   ├── development.md          # Daily contributor workflow & source attribution rules
-│   ├── testing.md              # Risk-driven testing policy & topology
-│   ├── decisions/              # Architecture & process decisions (MADR)
-│   ├── specs/                  # Risk-boundary change contracts (Draft → Approved → Implemented)
-│   └── postmortems/            # Incident write-ups linked to permanent guardrails
+├── docs/                       # Architecture, development, testing, MADR decisions, specs, postmortems
 └── scripts/                    # repo-seed governance gates + verify-app.mjs
 ```
 
@@ -98,11 +109,10 @@ This repository follows the [`repo-seed`](https://github.com/EricSanchezok/repo-
 
 - [AGENTS.md](AGENTS.md) (mirrored by [CLAUDE.md](CLAUDE.md)) is the authoritative instruction router for both human contributors and AI agents.
 - Durable architectural choices live in [docs/decisions/](docs/decisions/README.md) (MADR), and risk-boundary changes (such as upcoming accounts & cloud sync) start from an approved contract in [docs/specs/](docs/specs/README.md).
-- Run the governance gates and app checks before every commit:
+- Run the full verification pipeline before every commit:
 
 ```bash
-node scripts/run-gates.mjs
-node scripts/verify-app.mjs
+pnpm verify
 ```
 
 ## Credits & Acknowledgements

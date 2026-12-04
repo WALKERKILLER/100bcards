@@ -1,0 +1,45 @@
+name: PR Hygiene
+
+# Lightweight PR-specific checks: verifies PR body context and lockfile hygiene.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-hygiene-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-checks:
+    name: PR Hygiene Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify PR description is provided
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -z "$(echo "$PR_BODY" | tr -d '[:space:]')" ]; then
+            echo "::error::Pull request description cannot be empty. Summarize what changed, why, and how it was verified."
+            exit 1
+          fi
+          echo "PR description present."
+      - name: Verify pnpm-lock.yaml matches package.json when dependencies change
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          if echo "$CHANGED" | grep -qx "package.json"; then
+            if ! echo "$CHANGED" | grep -qx "pnpm-lock.yaml"; then
+              echo "::warning::package.json changed without updating pnpm-lock.yaml. Verify dependencies are in sync."
+            fi
+          fi
+          echo "Lockfile hygiene check complete."

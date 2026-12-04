@@ -5,20 +5,25 @@ English is the working language of this repository. This document covers contrib
 ## Prerequisites
 
 - Git
-- Node.js >= 18 (for governance gates and verification scripts) and any static HTTP server or modern browser for the game.
+- Node.js >= 20 and `pnpm` (v9+ / v10+)
 
 ## Daily workflow
 
-1. Pull, branch, or stack per the repository's branching convention (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
-2. Make the change; update the applicable spec, durable decisions, docs, and the smallest sufficient behavior evidence in the same change.
-3. Run the relevant gates:
+1. Install dependencies:
    ```sh
-   node scripts/run-gates.mjs
+   pnpm install
    ```
-   An authorized pre-commit capability enforces the same runner; run it early even when no hook is installed.
-4. Run the test command: `node scripts/verify-app.mjs`
-5. Run the lint command: `node scripts/run-gates.mjs`
-6. Commit with a message that states the why; include a decision record reference when one changed.
+2. Start the local Vite dev server (HMR at `http://127.0.0.1:8080/`):
+   ```sh
+   pnpm dev
+   ```
+3. Make the change; update the applicable spec, durable decisions, docs, and the smallest sufficient behavior evidence in the same change.
+4. Run the full verification pipeline before committing:
+   ```sh
+   pnpm verify
+   ```
+   This runs `node scripts/run-gates.mjs`, `pnpm test` (Vitest), `pnpm build` (`tsc --noEmit && vite build`), and `node scripts/verify-app.mjs`.
+5. Commit with a message that states the why; include a decision record reference when one changed.
 
 ## Source attribution
 

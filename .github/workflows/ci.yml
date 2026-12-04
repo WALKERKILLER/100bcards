@@ -1,29 +1,69 @@
 name: CI
 
-# repo-seed ext-ci template.
-# Runs the governance gates on every push and pull request.
-#
-# Security notes:
-# - `permissions: {}` grants this workflow no default token permissions; add
-#   explicit permissions only when a step genuinely needs them.
-# - Pin third-party actions to a full commit SHA instead of a tag for
-#   supply-chain safety (e.g. `actions/checkout@<full-sha>`).
+# Runs repo-seed governance gates, Vitest unit tests, TypeScript + Vite build,
+# bundle contract verification, and headless Chrome E2E parity checks on every push and PR.
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions: {}
 
 jobs:
-  gates:
+  governance:
+    name: Governance Gates
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Governance gates
+          node-version: 22
+      - name: Run repo-seed governance gates
         run: node scripts/run-gates.mjs
-      - name: Tests
+
+  unit-and-build:
+    name: Unit Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run Vitest unit tests
+        run: pnpm test
+      - name: Type-check & Vite build
+        run: pnpm build
+      - name: Verify source & bundle contracts
         run: node scripts/verify-app.mjs
+      - name: Upload dist bundle for E2E
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-bundle
+          path: dist/
+          retention-days: 1
+
+  e2e-parity:
+    name: Headless Browser E2E
+    needs: unit-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download built dist bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-bundle
+          path: dist/
+      - name: Run headless Chrome behavioral parity suite
+        run: node scripts/verify-e2e.mjs

@@ -29,8 +29,8 @@ Read the diff, the owning docs, the decision log, and enough surrounding code to
 ### Project-specific (instantiated at seed time from this project's own rules)
 
 1. **No leaked psychometric subtext in frontend UI.** Survey questions and options rendered to users must never expose scoring dimensions, point values, calibration/anti-cheat formulas, or rarity thresholds.
-2. **Root-routed offline-first single-file integrity.** Root `index.html` must remain directly servable at `/` (no `/multi` path assumptions) with zero third-party runtime dependencies unless an Approved spec in `docs/specs/` explicitly introduces a backend or build step.
-3. **No TDZ boot regressions.** Helpers and constants referenced during `load()`, `syncCurrentPack()`, `renderPile()`, or `renderMarket()` must be hoisted or declared before first invocation.
+2. **Static root-path bundle integrity.** `pnpm build` must emit a self-contained static bundle in `dist/` using `base: './'` (directly servable at `/` or any subpath with no `/multi` path assumptions) and zero leaked third-party runtime beacons.
+3. **Clean module seams & no undeclared runtime globals.** Pure logic belongs in `src/core/` with Vitest coverage; code-split data modules (`src/data/*.js`) must receive any runtime dependencies explicitly rather than relying on implicit outer scope or TDZ ordering.
 4. **Role boundary for Group Limited Pack administration.** Roster listing, deletion, clearing, and JSON import/export must stay behind the `isGroupAdmin()` / `verifyGroupAdminPass()` gate and remain absent from the default normal-user view.
 5. **Upstream provenance & license preservation.** Retain MIT attribution to `eric-thy/100bcards` and non-commercial original creator credit to `100bcards.com` (Shenhu Xiaode).
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-An offline-first single-file card-drawing web game (1 in 100 Billion) with 10-pull ceremonies, fuzzy binder search, and a psychometric Group Limited Pack.
+An offline-first modular card-drawing web game (1 in 100 Billion, built with Vite + TypeScript + React 19 + Zustand) featuring 10-pull ceremonies, fuzzy binder search, and a psychometric Group Limited Pack.
 
 ## Repository governance
 
@@ -26,9 +26,13 @@ Write code for human readers. Keep the primary logic path visible; introduce an 
 
 ## Commands
 
-- Test: `node scripts/verify-app.mjs`
+- Dev: `pnpm dev`
+- Build: `pnpm build`
+- Test: `pnpm test && node scripts/verify-app.mjs`
+- E2E: `pnpm test:e2e` (`node scripts/verify-e2e.mjs`)
 - Lint: `node scripts/run-gates.mjs`
-- Gates: `node scripts/run-gates.mjs`
+- Gates: `pnpm verify` (`node scripts/run-gates.mjs && pnpm test && pnpm build && node scripts/verify-app.mjs`)
+- Full verify (with browser E2E): `pnpm verify:full`
 
 Run relevant tests while working and the shared gate runner before every commit. CI or an installed pre-commit hook may repeat the exhaustive matrix.
 
@@ -71,7 +75,7 @@ Follow [docs/testing.md](docs/testing.md). Name the regression risk, then choose
 
 ## Enabled optional capabilities
 
-- CI (`ci` capability: enabled): [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `node scripts/run-gates.mjs` and `node scripts/verify-app.mjs` on every push and pull request.
+- CI (`ci` capability: enabled): [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `Governance Gates`, `Unit Tests & Build`, and `Headless Browser E2E` on every push to `main` and pull request; [.github/workflows/pr-hygiene.yml](.github/workflows/pr-hygiene.yml) validates PR metadata and lockfile hygiene on pull requests.
 - Code ownership (`codeowners` capability: enabled): [CODEOWNERS](CODEOWNERS) assigns governance and core files to `@WALKERKILLER`.
 - Community health (`community` capability: enabled): security reporting follows [SECURITY.md](SECURITY.md) and contributor conduct follows [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 

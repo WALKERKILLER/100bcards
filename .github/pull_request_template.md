@@ -3,7 +3,9 @@
 ## Why
 
 ## Verification
-- [ ] Gates green (`node scripts/run-gates.mjs`)
-- [ ] Verification names the regression risk and lowest sufficiently real test boundary; tests pass
-- [ ] Approved spec linked for a risk-boundary change; durable decisions recorded only when genuine alternatives exist
+- [ ] Full verification passes locally (`pnpm verify`: governance gates, Vitest unit tests, `tsc --noEmit` + Vite build, bundle contract checks)
+- [ ] Browser E2E parity passes for UI / layout / runtime changes (`pnpm test:e2e`)
+- [ ] Psychometric survey UI exposes zero scoring dimensions, weights, or calibration formulas
+- [ ] `localStorage` save schema (`human-archive-pixel-2`) remains backward-compatible
+- [ ] Approved spec linked in `docs/specs/` for risk-boundary changes; durable decisions recorded in `docs/decisions/` when genuine alternatives exist
 - [ ] External sources are cited at the owning code or decision record, when applicable
