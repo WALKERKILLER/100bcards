@@ -71,6 +71,10 @@ export class CloudClient {
   private timer?: ReturnType<typeof setTimeout>;
   private draftTimer?: ReturnType<typeof setTimeout>;
   private maxTimer?: ReturnType<typeof setTimeout>;
+  private mirrorTimer?: ReturnType<typeof setTimeout>;
+  private persistTimer?: ReturnType<typeof setTimeout>;
+  private mirrorQuotaWarned = false;
+  private lastSaveJson = '';
   private events?: EventSource;
   private view: CloudView = {enabled,ready:!enabled,user:null,owner:GUEST,status:'local',message:'',own:null,draft:null,draftConflict:false,conflict:null,remote:null,lastSync:null,editor:false,locked:false,admin:false,poolStale:enabled};
   subscribe = (fn:()=>void) => {this.listeners.add(fn);return()=>{this.listeners.delete(fn);};};
@@ -99,13 +103,40 @@ export class CloudClient {
   }
   private async persist() {
     if(this.closing)return;
-    const record=clone(this.record);
+    clearTimeout(this.persistTimer);this.persistTimer=undefined;
+    if(!this.db)return;
+    const record={...this.record};
     this.serial=this.serial.catch(()=>{}).then(()=>localPut(this.db,key(record.owner),record));
     try{await this.serial;}catch(e){this.fail(e);throw e;}
   }
+  private schedulePersist() {
+    if(this.closing||this.persistTimer)return;
+    this.persistTimer=setTimeout(()=>{
+      this.persistTimer=undefined;
+      void this.persist().catch(()=>{});
+    },120);
+  }
   private mirror() {
-    try{localStorage.setItem(mirrorKey(this.record.owner),JSON.stringify({seq:this.record.seq,save:this.record.save}));}
-    catch{this.update({message:'本地快速备份空间不足，档案仍通过设备存储保存'});}
+    clearTimeout(this.mirrorTimer);this.mirrorTimer=undefined;
+    if(!this.record.save)return;
+    try{
+      const saveJson=this.lastSaveJson||JSON.stringify(this.record.save);
+      const payload=`{"seq":${this.record.seq},"save":${saveJson}}`;
+      // Skip localStorage mirror for very large saves (>900KB); IndexedDB holds the full record asynchronously.
+      if(payload.length>900_000)return;
+      localStorage.setItem(mirrorKey(this.record.owner),payload);
+      this.mirrorQuotaWarned=false;
+    }catch{
+      if(!this.mirrorQuotaWarned){
+        this.mirrorQuotaWarned=true;
+        this.update({message:'本地快速备份空间不足，档案仍通过设备存储保存'});
+      }
+    }
+  }
+  private scheduleMirror() {
+    if(this.closing)return;
+    clearTimeout(this.mirrorTimer);
+    this.mirrorTimer=setTimeout(()=>{this.mirror();},1200);
   }
   async initialize() {
     if(!enabled)return;
@@ -124,12 +155,17 @@ export class CloudClient {
       if(owner===GUEST&&!this.record.save)this.legacyInitial=JSON.parse(localStorage.getItem('human-archive-pixel-2')||'null');
       const mirror=JSON.parse(localStorage.getItem(mirrorKey(owner))||'null');
       if(mirror&&mirror.seq>this.record.seq){this.record.seq=mirror.seq;this.record.save=cleanSave(mirror.save);}
+      this.lastSaveJson=this.record.save?JSON.stringify(this.record.save):'';
       this.pool=await localGet<Pool>(this.db,'public-pool');
       await this.persist();
       this.update({ready:true,owner:this.record.owner,own:this.record.own,draft:this.record.draft,status:this.record.owner===GUEST?'local':'offline'});
       void this.reconcile();
       window.addEventListener('online',()=>void this.reconcile());
-      document.addEventListener('visibilitychange',()=>{if(!document.hidden)void this.reconcile();});
+      window.addEventListener('pagehide',()=>{if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});});
+      document.addEventListener('visibilitychange',()=>{
+        if(document.hidden){if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});}
+        else void this.reconcile();
+      });
       setInterval(()=>{if(!document.hidden&&!this.events)void this.reconcile();},30_000);
     }catch(e){this.update({ready:true,locked:true,message:(e as Error).message,status:'error'});}
   }
@@ -160,10 +196,17 @@ export class CloudClient {
   writeSave = (save: GameSave) => {
     if(!enabled||this.view.locked||this.closing)return;
     const next=cleanSave(save);
-    if(JSON.stringify(next)===JSON.stringify(this.record.save))return;
+    const nextJson=JSON.stringify(next);
+    if(nextJson===this.lastSaveJson)return;
+    this.lastSaveJson=nextJson;
     this.record.save=next;this.record.seq++;
-    this.mirror();
-    void this.persist().then(()=>{if(this.record.owner!==GUEST){this.update({status:this.view.conflict?'conflict':'pending'});this.schedule();}}).catch(()=>{});
+    this.scheduleMirror();
+    this.schedulePersist();
+    if(this.record.owner!==GUEST){
+      const nextStatus=this.view.conflict?'conflict':'pending';
+      if(this.view.status!==nextStatus)this.update({status:nextStatus});
+      this.schedule();
+    }
   };
   private schedule() {
     clearTimeout(this.timer);this.timer=setTimeout(()=>void this.flush(),2000);
@@ -331,7 +374,7 @@ export class CloudClient {
     this.assertOwner(epoch);
     if(choice==='cloud'){
       if(!remote.payload)throw new Error('云存档已重置；本机备份已保留，可选择重新上传');
-      this.record.save=cleanSave(remote.payload);this.record.seq++;this.record.ackSeq=this.record.seq;
+      this.record.save=cleanSave(remote.payload);this.lastSaveJson=JSON.stringify(this.record.save);this.record.seq++;this.record.ackSeq=this.record.seq;
     }else this.record.seq++;
     this.record.timeline=this.boot.timeline;this.record.revision=remote.revision;this.record.generation=remote.generation;delete this.record.pending;
     await this.persist();this.mirror();this.update({conflict:null,message:'',status:'pending'});
@@ -483,7 +526,7 @@ export class CloudClient {
   async deleteAccount() {
     if(!this.boot?.user||this.record.owner!==this.boot.user.id)throw new Error('请先切换到当前账号');
     if(this.engine?.isBusy()||this.view.editor||this.saving||this.draftSaving)throw new Error('请先完成当前操作');
-    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);
+    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);clearTimeout(this.mirrorTimer);clearTimeout(this.persistTimer);
     try{await this.api('/account/delete','POST',{timeline:this.boot.timeline,confirmation:'DELETE'});}catch(e){this.closing=false;throw e;}
     this.events?.close();
     await this.serial;
@@ -498,7 +541,8 @@ export class CloudClient {
   }
   leaderboard = () => this.api<ApiResult<'readLeaderboard'>>('/leaderboard');
   exportData(kind:'save'|'draft'|'cloud'='save') {
-    const value=kind==='draft'?this.record.draft:kind==='cloud'?this.view.conflict?.payload:this.engine?.captureSave()??this.record.save;
+    const raw=kind==='draft'?this.record.draft:kind==='cloud'?this.view.conflict?.payload:this.engine?.captureSave()??this.record.save;
+    const value=kind==='save'&&raw?cleanSave(raw):raw;
     const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download=`100bcards-${kind}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }

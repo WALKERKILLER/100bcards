@@ -20,6 +20,13 @@ describe('cloud data contracts and legacy preservation',()=>{
     expect(()=>cleanSave({keys:[],skipAnim:'yes'})).toThrow();
     expect(()=>cleanSave({keys:[],packs:{'base:1':-1}})).toThrow();
     expect(()=>cleanSave({keys:[],localGroupCards:[{avatar:{qqUrl:'private'}}]})).toThrow();
+    expect(()=>cleanSave({keys:[],cardWishes:{password:1}})).toThrow();
+    expect(()=>cleanSave({keys:[],cardWishes:{'1:12':Number.NaN}})).toThrow();
+    expect(()=>cleanSave({keys:['bad-key']})).toThrow();
+    const bigKeys=Array.from({length:10_000},(_,i)=>`${1_000_000_000+i}:${i%900}`);
+    const bigClean=cleanSave({keys:bigKeys,favorites:bigKeys.slice(0,200),cardWishes:{[bigKeys[0]]:3},tierCounts:[7000,2000,700,250,50]});
+    expect(bigClean.keys).toHaveLength(10_000);
+    expect(bigClean.tierCounts).toEqual([7000,2000,700,250,50]);
     expect(publicProjection({id:1,groupUid:1,x:Infinity,answers:[1],deterministic:{luck:0},avatar:{mode:'custom',qq:'123456'},attributes:[{name:'体质',z:2,score:90}]})).toMatchObject({id:1,x:null,avatar:{mode:'custom'},attributes:[{name:'体质',score:90}]});
     expect(publicProjection({id:1,groupUid:1,avatar:{},answers:[1]})).not.toHaveProperty('answers');
   });

@@ -6119,6 +6119,8 @@ function invalidateGroupCaches(){
   portraitCache.clear();
   tierOfKey.clear();
   trophyMemo.clear();
+  if(typeof resetTrophyAcc==='function')resetTrophyAcc();
+  if(typeof cachedTierCounts!=='undefined')cachedTierCounts=null;
   binderSearchIndex.clear();
   binderLastSig='';
   updateGroupEntryBadge();
@@ -6127,10 +6129,9 @@ function drawGroupPackPerson(){
   const map=computeGroupCards(),all=[...(cloudMode?cloudCards:map).values()].filter(p=>!p.withdrawn);
   if(!all.length)return drawPerson();
   // 优先小幅提升尚未收录群友的权重，同时遵循稀有度加权分布
-  const ownedSet=new Set(save.keys);
   const tierW=[1.0,1.05,0.85,0.55,0.28];
   const weightedPool=all.map(p=>{
-    const unownedBonus=ownedSet.has(personKey(p))?1:1.8;
+    const unownedBonus=ownedKeysSet.has(personKey(p))?1:1.8;
     return [tierW[p.tier]*unownedBonus,p];
   });
   return weighted(weightedPool,Math.random);
@@ -6214,14 +6215,36 @@ function load(){
         pending=null;
       }
     }
+    const savedTierCounts=Array.isArray(raw.tierCounts)&&raw.tierCounts.length===5&&raw.tierCounts.every(v=>Number.isSafeInteger(v)&&v>=0)&&raw.tierCounts.reduce((a,b)=>a+b,0)===keys.length?raw.tierCounts.slice():null;
+    if(savedTierCounts)loadedTierCounts=savedTierCounts;
     return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[]};
   }catch{
     storageIssue=true;
     return fresh;
   }
 }
+let loadedTierCounts=null;
 let save=load();
+let ownedKeysSet=new Set(save.keys);
+let cachedTierCounts=loadedTierCounts;
 gameSaveReady=true;
+function syncOwnedKeysFromSave(){
+  ownedKeysSet=new Set(save.keys);
+  cachedTierCounts=null;
+  if(typeof resetTrophyAcc==='function')resetTrophyAcc();
+}
+function recordOwnedKey(key,tierHint){
+  if(ownedKeysSet.has(key))return false;
+  ownedKeysSet.add(key);
+  save.keys.push(key);
+  if(Number.isInteger(tierHint)&&tierHint>=0&&tierHint<5){
+    tierOfKey.set(key,tierHint);
+    if(cachedTierCounts)cachedTierCounts[tierHint]++;
+  }else{
+    cachedTierCounts=null;
+  }
+  return true;
+}
 const isNamesakeCard=key=>Object.hasOwn(save.nameOverrides,key);
 const loadCollectedPerson=key=>{const person=applyWish(loadPerson(key),save.cardWishes[key]),name=save.nameOverrides?.[key];return name?{...person,name}:person;};
 function storeSave(){
@@ -6232,15 +6255,21 @@ function captureCloudSave(){
   const local=new Map((save.localGroupCards||[]).map(p=>[p.id,p]));
   for(const p of computeGroupCards(activeGroupRoster()).values())local.set(p.id,publicProjection(p));
   const keys=save.keys||[];
-  const tierCounts=[0,0,0,0,0];
-  let counted=0;
-  try{
-    for(const key of keys){
-      const t=typeof keyTier==='function'?keyTier(key):loadCollectedPerson(key).tier;
-      if(t>=0&&t<5){tierCounts[t]++;counted++;}
-    }
-  }catch{}
-  return cleanSave({...save,localGroupCards:[...local.values()],...(counted===keys.length?{tierCounts}:{})});
+  let tc=cachedTierCounts;
+  if(!tc||tc.reduce((a,b)=>a+b,0)!==keys.length){
+    const counts=[0,0,0,0,0];
+    let counted=0;
+    try{
+      for(let i=0;i<keys.length;i++){
+        const t=typeof keyTier==='function'?keyTier(keys[i]):loadCollectedPerson(keys[i]).tier;
+        if(t>=0&&t<5){counts[t]++;counted++;}
+      }
+    }catch{}
+    if(counted===keys.length){cachedTierCounts=counts;tc=counts;}
+  }
+  const out={...save,localGroupCards:[...local.values()],...(tc?{tierCounts:tc.slice()}:{})};
+  delete out.groupRoster;
+  return out;
 }
 const LEVEL_START=[40000,10000,400,20,1],LEVEL_FULL=BASE_CARD_WEIGHTS.slice(),LEVEL_REFERENCE=100,LEVEL_CELLS=10,LEVEL_CHARGE=[1,2,5,10,50];
 function originalLevelWeights(lv){
@@ -7184,7 +7213,10 @@ const BINDER_PAGE=20;
 const tierFilter=byId('tierFilter'),tierOfKey=new Map();
 tierFilter.innerHTML=RARITIES.map((rarity,tier)=>`<button type="button" class="rarity ${rarity.key}" data-tier="${tier}" aria-pressed="false">${rarity.key}</button>`).join('');
 function keyTier(key){
-  if(!tierOfKey.has(key))tierOfKey.set(key,loadCollectedPerson(key).tier);
+  if(!tierOfKey.has(key)){
+    const m=trophyMemo.get(key);
+    tierOfKey.set(key,m?m.tier:loadCollectedPerson(key).tier);
+  }
   return tierOfKey.get(key);
 }
 const savedPending=()=>save.pending?applyWish(pendingPerson(save.pending,save.pending.cards[0]),save.pending.wishId):null;
@@ -7465,7 +7497,7 @@ function filterAges(f,identity,many){
   return many?[.3,.5,.7,.9].map(k=>Math.floor(identity.maxAge*k)):[Math.floor(Math.random()*(identity.maxAge+1))];
 }
 function drawFiltered(kind,weights,lv,keepUR){
-  const f=kind.filter,owned=ownedHistoricalStages(save.keys),fits=p=>!f.test||f.test(p),tries=f.test||f.age?9000:60000;
+  const f=kind.filter,owned=ownedKeysSet,fits=p=>!f.test||f.test(p),tries=f.test||f.age?9000:60000;
   for(let tier=rollCardTier(weights);tier>=0;tier--){
     if(kind.curated||tier===4||tier===3&&Math.random()<.05){ // curated meme pack or famous people who fit the pack
       const pool=HISTORICAL_ROWS.filter(row=>(!kind.curated||memeTierOf(row[0])===tier)&&(f.countries?f.countries.includes(row[11]):filterAccepts({...f,profiles:null,places:null},identityOf(row[0]))));
@@ -7559,13 +7591,13 @@ function drawFromPack(key,state=save.drama,lv=save.level.lv){
   if(!save.draws&&!save.keys.length){ // a new player's very first card is always an N
     for(let i=0;i<12;i++){const first=drawDramaticPack(state,save.wishHistory,[1,0,0,0,0],recentNames,new Set(),kind.groups);if(first.person.tier===0)return first;}
   }
-  const got=drawDramaticPack(state,save.wishHistory,weights,recentNames,ownedHistoricalStages(save.keys),kind.groups,keepUR);
+  const got=drawDramaticPack(state,save.wishHistory,weights,recentNames,ownedKeysSet,kind.groups,keepUR);
   if(got.person.tier===4&&Math.random()<.05){ // now and then a UR is one of the two prehistoric look-alikes
     const choices=[];
     for(const id of [1635859085,4469487301]){
       for(let n=0;n<8;n++){
         const person=drawPerson(id);
-        if(!save.keys.includes(personKey(person))){choices.push(person);break;}
+        if(!ownedKeysSet.has(personKey(person))){choices.push(person);break;}
       }
     }
     if(choices.length)return {...got,person:choices[Math.floor(Math.random()*choices.length)]};
@@ -7573,10 +7605,19 @@ function drawFromPack(key,state=save.drama,lv=save.level.lv){
   return got;
 }
 // Bookkeeping for one collected card; finishPack replays exactly what createPending simulated.
-function collectCard(who,queue){
+function collectCard(who,queue,simTracker=null){
   const key=personKey(who);
-  if(!save.keys.includes(key))save.keys.push(key);
+  if(!ownedKeysSet.has(key)){
+    if(simTracker){
+      ownedKeysSet.add(key);
+      save.keys.push(key);
+      simTracker.addedKeys.push(key);
+    }else{
+      recordOwnedKey(key,who.tier);
+    }
+  }
   save.wishHistory=rememberWish(save.wishHistory,who.wishId);
+  if(simTracker&&!simTracker.wishes.has(key))simTracker.wishes.set(key,Object.prototype.hasOwnProperty.call(save.cardWishes,key)?save.cardWishes[key]:undefined);
   if(who.wishId&&who.wishId!==loadPerson(key).wishId)save.cardWishes[key]=who.wishId;
   else delete save.cardWishes[key];
   save.drama=advanceDrama(save.drama,who,queue);
@@ -7584,19 +7625,26 @@ function collectCard(who,queue){
 // Every card of a multi-card pack is decided before tearing, so the tear can glow with the pack's best card.
 function drawPackRest(first,queue,packKey){
   const total=packCards(packKey);if(total<=1)return [];
-  const keep={keys:save.keys.slice(),wishHistory:save.wishHistory.slice(),cardWishes:{...save.cardWishes},drama:JSON.parse(JSON.stringify(save.drama)),urPity:save.urPity};
+  const prevLen=save.keys.length;
+  const simTracker={addedKeys:[],wishes:new Map()};
+  const keep={wishHistory:save.wishHistory.slice(),drama:JSON.parse(JSON.stringify(save.drama)),urPity:save.urPity};
   const rest=[],progress=packPityProgress();
   try{
-    collectCard(first,queue);
+    collectCard(first,queue,simTracker);
     advancePackPity(progress,first.tier);
     for(let n=1;n<total;n++){
       const next=drawFromPack(packKey,save.drama,progress.lv);
       const who=availableWish(next.person,new Set(save.wishHistory));
-      collectCard(who,next.queue);
+      collectCard(who,next.queue,simTracker);
       advancePackPity(progress,who.tier);
       rest.push({key:personKey(who),wishId:who.wishId,queue:next.queue,tier:who.tier,...(cloudMode&&who.isGroup?{projection:publicProjection(who)}:{})});
     }
-  }finally{Object.assign(save,keep);}
+  }finally{
+    save.keys.length=prevLen;
+    for(let i=0;i<simTracker.addedKeys.length;i++)ownedKeysSet.delete(simTracker.addedKeys[i]);
+    for(const [k,v] of simTracker.wishes){if(v===undefined)delete save.cardWishes[k];else save.cardWishes[k]=v;}
+    Object.assign(save,keep);
+  }
   return rest;
 }
 const pendingTier=()=>Math.max(pending?.tier??0,...(save.pending?.rest??[]).map(card=>card.tier??0));
@@ -7663,7 +7711,7 @@ const FAMOUS_BY_NAME=(()=>{let map=null;return key=>{if(!map){map=new Map();cons
 function namesake(name){
   { // the person themselves, once in a while
     const id=FAMOUS_BY_NAME(name);
-    if(id&&Math.random()<.01){const identity=identityOf(id),owned=ownedHistoricalStages(save.keys);
+    if(id&&Math.random()<.01){const identity=identityOf(id),owned=ownedKeysSet;
       for(let n=0;n<12;n++){
         const p=snapshot(identity,Math.floor(Math.random()*(identity.maxAge+1)));
         if(!owned.has(personKey(p)))return p;
@@ -7679,10 +7727,10 @@ function namesake(name){
       const ages=block?[.3,.5,.7,.9].map(f=>Math.floor(identity.maxAge*f)):[Math.floor(Math.random()*(identity.maxAge+1))];
       for(const age of ages){
         const p=snapshot(identity,age);
-        if(p.tier===tier&&!save.keys.includes(personKey(p)))return p;
+        if(p.tier===tier&&!ownedKeysSet.has(personKey(p)))return p;
       }
     }
-    if(tier===4&&weights!==NAME_PACK_WEIGHTS)return drawPityUR(ownedHistoricalStages(save.keys),null,p=>want.has(p.profile));
+    if(tier===4&&weights!==NAME_PACK_WEIGHTS)return drawPityUR(ownedKeysSet,null,p=>want.has(p.profile));
   }
   return drawFromPack('base:1').person;
 }
@@ -8701,7 +8749,7 @@ function claimGoldPack(button,state){
   if(goldTaken(state))return;
   state.goldClaimLevel=goldNeed(state);
   save.packs[MARKET_FREE]=(save.packs[MARKET_FREE]??0)+1;
-  storeSave();sfx('claim');trophyBump('market');
+  trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
   const offer=animateMarketClaim(button,SHELF_TIER.gold);
   button.disabled=true;
   byId('freeTimer').textContent=goldNeed(state)+'级可免费领取';
@@ -8717,7 +8765,7 @@ function claimGroupPack(button,state){
   if(groupTaken(state))return;
   state.groupClaimLevel=groupNeed(state);
   save.packs[MARKET_GROUP_FREE]=(save.packs[MARKET_GROUP_FREE]??0)+1;
-  storeSave();sfx('claim');trophyBump('market');
+  trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
   const offer=animateMarketClaim(button,SHELF_TIER.gold);
   button.disabled=true;
   byId('groupFreeTimer').textContent=groupNeed(state)+'级可免费领取';
@@ -8733,7 +8781,7 @@ function claimMemePack(button,state){
   if(memeTaken(state))return;
   state.memeClaimLevel=memeNeed(state);
   save.packs[MARKET_MEME_FREE]=(save.packs[MARKET_MEME_FREE]??0)+1;
-  storeSave();sfx('claim');trophyBump('market');
+  trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
   const offer=animateMarketClaim(button,SHELF_TIER.purple);
   button.disabled=true;
   byId('memeFreeTimer').textContent=memeNeed(state)+'级可免费领取';
@@ -8762,7 +8810,7 @@ byId('marketView').addEventListener('click',event=>{
   if('base' in button.dataset){
     if(baseLeft(state))return;
     state.baseAt=Date.now();save.packs[BASE_GIFT]=(save.packs[BASE_GIFT]??0)+BASE_GIFT_N;
-    storeSave();sfx('claim');trophyBump('market');
+    trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
     const offer=animateMarketClaim(button,0);
     button.disabled=true;button.textContent='已领取';
     setTimeout(()=>{offer.classList.add('taken');tickMarket();},520);
@@ -8777,7 +8825,7 @@ byId('marketView').addEventListener('click',event=>{
   // Remember claimed name packs for saves carried back to the ad-supported build.
   if((k==='past'||k==='namesake')&&!save.freeUsed.includes(k))save.freeUsed.push(k);
   save.packs[key]=(save.packs[key]??0)+1;
-  storeSave();sfx('claim');trophyBump('market');
+  trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
   const offer=animateMarketClaim(button,SHELF_TIER[shelfOf(key)]??0);
   button.disabled=true;button.textContent='已领取';setTimeout(()=>offer.classList.add('taken'),520);
   updateMarketDot();
@@ -9123,7 +9171,6 @@ function drawMany(){
   const packKey=save.currentPack,owned=save.packs[packKey]??0,count=Math.min(10,owned);
   if(count<2||!hasPack())return;
   stopMultiCeremony();
-  const beforeKeys=new Set(save.keys);
   const per=packCards(packKey),pity=packPityProgress(),cards=[],newSet=new Set();
   for(let p=0;p<count;p++){
     const people=[];
@@ -9131,7 +9178,7 @@ function drawMany(){
       const next=drawFromPack(packKey,save.drama,pity.lv);
       const who=availableWish(next.person,new Set(save.wishHistory));
       const k=personKey(who);
-      if(!beforeKeys.has(k)){beforeKeys.add(k);newSet.add(k);}
+      if(!ownedKeysSet.has(k))newSet.add(k);
       collectCard(who,next.queue);
       advancePackPity(pity,who.tier);
       people.push(who);
@@ -9462,7 +9509,7 @@ function redeemGift(text){
   let identity=null;try{identity=card&&identityOf(card.id);}catch{}
   if(!identity||card.age>identity.maxAge){say('无法识别');return;}
   const key=card.id+':'+card.age;
-  if(save.keys.includes(key)){say('已拥有这张卡');return;}
+  if(ownedKeysSet.has(key)){say('已拥有这张卡');return;}
   const person=applyWish(loadPerson(key),card.wish);
   giftPending={key,wish:card.wish,code:giftSeal.encode(card.id,card.age,card.wish)};
   sfx('flip');
@@ -9474,9 +9521,9 @@ function confirmGift(button){
   button.disabled=true;
   giftPending=null;
   const {key,wish}=pending;
-  if(save.keys.includes(key)){byId('giftMessage').textContent='已拥有这张卡';return;}
+  if(ownedKeysSet.has(key)){byId('giftMessage').textContent='已拥有这张卡';return;}
   const base=loadPerson(key),person=applyWish(base,wish);
-  save.keys.push(key);
+  recordOwnedKey(key,base.tier);
   if(wish&&wish!==base.wishId)save.cardWishes[key]=wish;
   (save.gifted??=[]).push(key);
   today.count++;save.trophy.n.gifts=(save.trophy.n.gifts??0)+1;addCharge([person.tier]);
@@ -10012,24 +10059,63 @@ const TROPHY_TRACKS=[
 ];
 const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.steps[k][1];
 const trophyMemo=new Map();
-function trophyStats(){
-  const s={tiers:[0,0,0,0,0],attr:[0,0,0,0,0,0],famous:0,old:0,now:0,elders:0,century:0,babies:0,gifted:0,genius:0,peak:0,hex:0,total:0};
-  const places=new Map(),roles=new Set(),talents=new Set(),eras=[0,0,0,0,0];
-  for(const key of save.keys){
-    let m=trophyMemo.get(key);
-    if(!m){
-      try{const p=loadPerson(key);m={tier:p.tier,place:p.place,birth:p.birth,era:TROPHY_ERAS.filter(y=>p.birth>=y).length,life:p.life,age:p.age,role:p.role,hist:!!p.historical,attr:p.attributes.map(a=>a.tier),low:Math.min(...p.attributes.map(a=>a.score)),tags:p.tags.map(t=>[t.i,t.tier])};}
-      catch{m={tier:0,place:'',birth:0,era:2,life:0,age:999,role:'',hist:false,attr:[0,0,0,0,0,0],low:0,tags:[]};}
-      trophyMemo.set(key,m);
-    }
-    s.tiers[m.tier]++;places.set(m.place,(places.get(m.place)??0)+1);eras[m.era]++;roles.add(m.role);
-    if(m.hist)s.famous++;if(m.birth<-5000)s.old++;if(m.birth>=1950)s.now++;
-    if(m.life>=960)s.elders++;if(m.life>=1200)s.century++;if(m.age<12)s.babies++;
-    m.attr.forEach((t,i)=>{if(t>=1)s.attr[i]++;});if(m.attr.some(t=>t>=3))s.peak++;if(m.low>=60)s.hex++;
-    if(m.tags.length>=3)s.gifted++;for(const [i,t] of m.tags){talents.add(i);if(t>=3)s.genius++;}
+let trophyAcc=null,trophyWarmTimer=0;
+function resetTrophyAcc(){
+  trophyAcc=null;
+  if(trophyWarmTimer){clearTimeout(trophyWarmTimer);trophyWarmTimer=0;}
+}
+function createTrophyAcc(){
+  return {
+    len:0,tiers:[0,0,0,0,0],attr:[0,0,0,0,0,0],famous:0,old:0,now:0,elders:0,century:0,babies:0,gifted:0,genius:0,peak:0,hex:0,
+    places:new Map(),roles:new Set(),talents:new Set(),eras:[0,0,0,0,0],placeMax:0,
+  };
+}
+function foldTrophyKey(acc,key){
+  let m=trophyMemo.get(key);
+  if(!m){
+    try{const p=loadPerson(key);m={tier:p.tier,place:p.place,birth:p.birth,era:TROPHY_ERAS.filter(y=>p.birth>=y).length,life:p.life,age:p.age,role:p.role,hist:!!p.historical,attr:p.attributes.map(a=>a.tier),low:Math.min(...p.attributes.map(a=>a.score)),tags:p.tags.map(t=>[t.i,t.tier])};}
+    catch{m={tier:0,place:'',birth:0,era:2,life:0,age:999,role:'',hist:false,attr:[0,0,0,0,0,0],low:0,tags:[]};}
+    trophyMemo.set(key,m);
   }
-  s.places=places.size;s.placeMax=Math.max(0,...places.values());s.eraMin=Math.min(...eras);s.roles=roles.size;s.talents=talents.size;
-  return s;
+  if(!tierOfKey.has(key))tierOfKey.set(key,m.tier);
+  acc.tiers[m.tier]++;
+  const pc=(acc.places.get(m.place)??0)+1;
+  acc.places.set(m.place,pc);
+  if(pc>acc.placeMax)acc.placeMax=pc;
+  acc.eras[m.era]++;
+  acc.roles.add(m.role);
+  if(m.hist)acc.famous++;if(m.birth<-5000)acc.old++;if(m.birth>=1950)acc.now++;
+  if(m.life>=960)acc.elders++;if(m.life>=1200)acc.century++;if(m.age<12)acc.babies++;
+  for(let i=0;i<m.attr.length;i++)if(m.attr[i]>=1)acc.attr[i]++;
+  if(m.attr.some(t=>t>=3))acc.peak++;if(m.low>=60)acc.hex++;
+  if(m.tags.length>=3)acc.gifted++;
+  for(const [i,t] of m.tags){acc.talents.add(i);if(t>=3)acc.genius++;}
+}
+function trophyStats(){
+  if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
+  while(trophyAcc.len<save.keys.length)foldTrophyKey(trophyAcc,save.keys[trophyAcc.len++]);
+  const a=trophyAcc;
+  return {
+    tiers:a.tiers,attr:a.attr,famous:a.famous,old:a.old,now:a.now,elders:a.elders,century:a.century,babies:a.babies,
+    gifted:a.gifted,genius:a.genius,peak:a.peak,hex:a.hex,total:0,
+    places:a.places.size,placeMax:a.placeMax,eraMin:Math.min(...a.eras),roles:a.roles.size,talents:a.talents.size,
+  };
+}
+function scheduleTrophyWarmup(quiet){
+  if(trophyWarmTimer)return;
+  const step=()=>{
+    trophyWarmTimer=0;
+    if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
+    const budget=performance.now()+8;
+    let n=0;
+    while(trophyAcc.len<save.keys.length&&(n<180||performance.now()<budget)){
+      foldTrophyKey(trophyAcc,save.keys[trophyAcc.len++]);
+      n++;
+    }
+    if(trophyAcc.len<save.keys.length){trophyWarmTimer=setTimeout(step,16);return;}
+    checkTrophies(quiet);
+  };
+  trophyWarmTimer=setTimeout(step,32);
 }
 function trophyStates(){
   const stats=trophyStats(),state=track=>{
@@ -10066,8 +10152,22 @@ function nextBanner(){
   setTimeout(()=>{trophyBanner.classList.remove('in');setTimeout(()=>{trophyBanner.hidden=true;bannerBusy=false;nextBanner();},420);},2600);
 }
 trophyBanner.addEventListener('click',()=>{if(!opening&&(screen!=='result'||!revealQueue.length))showTrophies();});
-function checkTrophies(quiet=false){
+function checkTrophies(quiet=false,fastTrackId=null){
   if(!trophyReady)return null;
+  if(fastTrackId&&(!trophyAcc||trophyAcc.len<save.keys.length)&&screen!=='trophy'){
+    const track=TROPHY_TRACKS.find(t=>t.id===fastTrackId);
+    if(track){
+      const value=track.value({})||0,reached=track.steps.filter(([n])=>value>=n).length;
+      const seen=save.trophy.seen[track.id]??0;
+      if(reached>seen){
+        save.trophy.seen[track.id]=reached;
+        if(!quiet){for(let step=seen;step<reached;step++){const tier=stepGrade(track,step),before=save.level.lv;gainExp(tier);if(save.level.lv>before)trophyUpgradePending=true;dockCharges.push(chargeItem(tier,'dock','奖杯'));}bannerQueue.push({track,level:reached-1});}
+        storeSave();nextBanner();flushTrophyExp();
+      }
+    }
+    scheduleTrophyWarmup(false);
+    return null;
+  }
   const states=trophyStates();let changed=false;
   for(const s of states){
     const seen=save.trophy.seen[s.track.id]??0;
@@ -10080,7 +10180,7 @@ function checkTrophies(quiet=false){
   if(screen==='trophy')renderTrophies(states);
   return states;
 }
-function trophyBump(field){if(!trophyReady)return;save.trophy.n[field]=tn(field)+1;storeSave();checkTrophies();}
+function trophyBump(field,skipSave=false){if(!trophyReady)return;save.trophy.n[field]=tn(field)+1;if(!skipSave){storeSave();checkTrophies(false,field);}}
 function trophyDay(){ // called when a pack is opened
   const today=dayKey(),t=save.trophy;if(!t?.n||t.day===today)return;
   const y=new Date();y.setDate(y.getDate()-1);
@@ -10112,8 +10212,8 @@ function showTrophies(){
 byId('trophyButton').addEventListener('click',showTrophies);
 document.body.dataset.screen??=screen;
 trophyReady=true;
-checkTrophies(trophyFirstRun);
-if(!save.draws&&!save.keys.length&&pending&&pending.tier>0&&!packKind(save.currentPack).famous){pending=null;save.pending=null;createPending();}
+if(save.keys.length>400)scheduleTrophyWarmup(trophyFirstRun);else checkTrophies(trophyFirstRun);
+if(!save.draws&&!save.keys.length&&pending&&pending.tier>0&&!packKind(save.currentPack).famous&&!packKind(save.currentPack).group){pending=null;save.pending=null;createPending();}
 if(!save.sound){save.sound=true;storeSave();}
 document.addEventListener('keydown',event=>{if(event.key==='Tab')document.body.classList.add('kbd');});document.addEventListener('pointerdown',()=>document.body.classList.remove('kbd'));
 
@@ -11373,6 +11473,7 @@ byId('groupBody').addEventListener('click',event=>{
     save.groupRoster=(save.groupRoster||[]).filter(r=>r.uid!==uid);
     const deadKey=`${GROUP_ID_BASE+uid}:240`;
     save.keys=save.keys.filter(k=>k!==deadKey);
+    syncOwnedKeysFromSave();
     save.favorites=save.favorites.filter(k=>k!==deadKey);
     grpState.clearArmed=false;
     invalidateGroupCaches();storeSave();counters();renderGroupView();return;
@@ -11396,6 +11497,7 @@ byId('groupBody').addEventListener('click',event=>{
       const dead=new Set((save.groupRoster||[]).map(r=>`${GROUP_ID_BASE+r.uid}:240`));
       save.groupRoster=[];
       save.keys=save.keys.filter(k=>!dead.has(k));
+      syncOwnedKeysFromSave();
       save.favorites=save.favorites.filter(k=>!dead.has(k));
       grpState.clearArmed=false;grpState.adminQuery='';
       invalidateGroupCaches();storeSave();counters();renderGroupView();

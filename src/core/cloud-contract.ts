@@ -93,19 +93,71 @@ export function validateDraft(value: unknown, complete = false): GroupDraft {
   return { questionnaireVersion: QUESTIONNAIRE_VERSION, name, role, wish, birthday, mbti, answers, avatar, consent: value.consent === true };
 }
 const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards','tierCounts']);
+const CARD_KEY_RE = /^\d{1,12}:\d{1,4}$/;
+const FORBIDDEN_SAVE_KEYS = new Set(['__proto__','prototype','constructor','qq','qqUrl','answers','deterministic','password','token','session']);
+const textEncoder = new TextEncoder();
 export function cleanSave(value: unknown): GameSave {
   if (!object(value)) throw new DataError('存档格式无效');
-  const result = Object.fromEntries(Object.entries(value).filter(([key]) => SAVE_FIELDS.has(key)));
-  if (!Array.isArray(result.keys) || result.keys.length > 100_000 || result.keys.some(k => typeof k !== 'string' || !/^\d{1,12}:\d{1,4}$/.test(k))) throw new DataError('卡片列表无效');
+  const result: GameSave = {};
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key) && SAVE_FIELDS.has(key)) {
+      result[key] = value[key];
+    }
+  }
+  const keys = result.keys;
+  if (!Array.isArray(keys) || keys.length > 100_000) throw new DataError('卡片列表无效');
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (typeof k !== 'string' || !CARD_KEY_RE.test(k)) throw new DataError('卡片列表无效');
+  }
   const walk = (v: any, depth: number) => {
-    if (depth > 16 || typeof v === 'string' && v.length > 100_000 || typeof v === 'number' && !Number.isFinite(v)) throw new DataError('存档内容超出限制');
-    if (v && typeof v === 'object') for (const [k, child] of Object.entries(v)) {
-      if (['__proto__','prototype','constructor','qq','qqUrl','answers','deterministic','password','token','session'].includes(k)) throw new DataError('存档含不允许上传的字段');
-      walk(child, depth + 1);
+    if (depth > 16 || (typeof v === 'string' && v.length > 100_000) || (typeof v === 'number' && !Number.isFinite(v))) {
+      throw new DataError('存档内容超出限制');
+    }
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) walk(v[i], depth + 1);
+      return;
+    }
+    for (const k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      if (FORBIDDEN_SAVE_KEYS.has(k)) throw new DataError('存档含不允许上传的字段');
+      walk(v[k], depth + 1);
     }
   };
-  walk(result, 0);
-  if (new TextEncoder().encode(JSON.stringify(result)).length > 2_000_000) throw new DataError('存档过大，已保留本地进度，请先导出备份');
+  for (const key in result) {
+    if (!Object.prototype.hasOwnProperty.call(result, key) || key === 'keys') continue;
+    const child = result[key];
+    if (key === 'favorites' && Array.isArray(child)) {
+      for (let i = 0; i < child.length; i++) {
+        const item = child[i];
+        if (typeof item === 'string') {
+          if (item.length > 100_000) throw new DataError('存档内容超出限制');
+        } else {
+          walk(item, 2);
+        }
+      }
+      continue;
+    }
+    if (key === 'cardWishes' && object(child)) {
+      for (const k in child) {
+        if (!Object.prototype.hasOwnProperty.call(child, k)) continue;
+        if (FORBIDDEN_SAVE_KEYS.has(k)) throw new DataError('存档含不允许上传的字段');
+        const v = child[k];
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v)) throw new DataError('存档内容超出限制');
+        } else {
+          walk(v, 2);
+        }
+      }
+      continue;
+    }
+    walk(child, 1);
+  }
+  const serialized = JSON.stringify(result);
+  if (serialized.length > 2_000_000 || (serialized.length > 650_000 && textEncoder.encode(serialized).length > 2_000_000)) {
+    throw new DataError('存档过大，已保留本地进度，请先导出备份');
+  }
   for (const key of ['draws','chests']) if (result[key] !== undefined && (!Number.isSafeInteger(result[key]) || result[key] < 0)) throw new DataError('存档数值无效');
   if (result.skipAnim !== undefined && typeof result.skipAnim !== 'boolean') throw new DataError('存档选项无效');
   if (result.tierCounts !== undefined && (!Array.isArray(result.tierCounts) || result.tierCounts.length !== 5 || result.tierCounts.some(v => !Number.isSafeInteger(v) || v < 0))) throw new DataError('稀有度统计无效');
