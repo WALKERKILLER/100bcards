@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,101 @@ RADAR_LABELS: list[tuple[float, float]] = [
     (13.0, 31.0),
 ]
 RADAR_ATTRIBUTE_ORDER: list[int] = [0, 1, 2, 3, 5, 4]
+
+# Western Zodiac signs synced with src/core/zodiac.ts (12 fine-line 20x20 astronomical glyphs)
+ZODIAC_SIGNS: list[dict[str, Any]] = [
+    {"id": "aries", "name": "白羊座", "short": "白羊", "en": "aries", "element": "fire", "start": (3, 21), "end": (4, 19),
+     "paths": '<path d="M10 17V8.2c0-2.8-2-4.7-4.3-4.7a3.2 3.2 0 0 0-3 3.2c0 1.4.8 2.4 1.9 2.7M10 8.2c0-2.8 2-4.7 4.3-4.7a3.2 3.2 0 0 1 3 3.2c0 1.4-.8 2.4-1.9 2.7"/>'},
+    {"id": "taurus", "name": "金牛座", "short": "金牛", "en": "taurus", "element": "earth", "start": (4, 20), "end": (5, 20),
+     "paths": '<path d="M4.5 3.6c.4 3 2.5 5 5.5 5s5.1-2 5.5-5"/><circle cx="10" cy="13.2" r="4.3"/>'},
+    {"id": "gemini", "name": "双子座", "short": "双子", "en": "gemini", "element": "air", "start": (5, 21), "end": (6, 21),
+     "paths": '<path d="M4 4.2c3.8 1.5 8.2 1.5 12 0M4 15.8c3.8-1.5 8.2-1.5 12 0M7.5 5.2v9.6M12.5 5.2v9.6"/>'},
+    {"id": "cancer", "name": "巨蟹座", "short": "巨蟹", "en": "cancer", "element": "water", "start": (6, 22), "end": (7, 22),
+     "paths": '<circle cx="6.2" cy="7.2" r="2.4"/><path d="M6.2 4.8c4.6-.5 8.4 1 10.6 3.5"/><circle cx="13.8" cy="12.8" r="2.4"/><path d="M13.8 15.2c-4.6.5-8.4-1-10.6-3.5"/>'},
+    {"id": "leo", "name": "狮子座", "short": "狮子", "en": "leo", "element": "fire", "start": (7, 23), "end": (8, 22),
+     "paths": '<circle cx="6.4" cy="12.8" r="2.6"/><path d="M8.6 11.4c-.6-3.5.7-7.4 3.8-7.4 2.4 0 3.7 1.9 3 4.5-.6 2.2-1.8 4.4-1.6 6.2.2 1.4 1.3 2 2.5 1.7.9-.2 1.4-.9 1.5-1.7"/>'},
+    {"id": "virgo", "name": "处女座", "short": "处女", "en": "virgo", "element": "earth", "start": (8, 23), "end": (9, 22),
+     "paths": '<path d="M3.2 4.5c1 0 1.4.8 1.4 2v8.2M4.6 7.5c0-2 1.2-3 2.3-3s2.1 1 2.1 2.9v7.3M9 7.5c0-2 1.2-3 2.3-3s2.1 1 2.1 2.9v5.4c0 2.1 1.1 3.7 3 4.4M13.4 9.5c1.2-1.6 3.2-1.4 3.3.5.1 2.2-1.6 4.7-4.8 6.4"/>'},
+    {"id": "libra", "name": "天秤座", "short": "天秤", "en": "libra", "element": "air", "start": (9, 23), "end": (10, 23),
+     "paths": '<path d="M3 15.8h14M3 12.2h3.6a3.7 3.7 0 1 1 6.8 0H17"/>'},
+    {"id": "scorpio", "name": "天蝎座", "short": "天蝎", "en": "scorpio", "element": "water", "start": (10, 24), "end": (11, 22),
+     "paths": '<path d="M3 4.6c1 0 1.5.8 1.5 2v7.8M4.5 7.4c0-1.9 1.2-2.9 2.3-2.9s2.1 1 2.1 2.9v7M8.9 7.4c0-1.9 1.2-2.9 2.3-2.9s2.1 1 2.1 2.9v5.8c0 1.6 1 2.5 2.2 2.5 1 0 1.8-.8 2.2-1.9M15.4 12.6l2.3 1.2-.5 2.4"/>'},
+    {"id": "sagittarius", "name": "射手座", "short": "射手", "en": "sagittarius", "element": "fire", "start": (11, 23), "end": (12, 21),
+     "paths": '<path d="M4.2 15.8 15.8 4.2M9.6 4.2h6.2v6.2M6.2 9.4l4.4 4.4"/>'},
+    {"id": "capricorn", "name": "摩羯座", "short": "摩羯", "en": "capricorn", "element": "earth", "start": (12, 22), "end": (1, 19),
+     "paths": '<path d="M3.2 5.4c1.1 0 1.6.7 2 1.8l2.5 7.4 2.5-7.4c.5-1.5 1.8-2.2 3-1.4 1.2.8 1.5 2.6.9 4.5-.6 2-1.8 4.3-.4 5.7 1.1 1.1 3 .7 3.5-.8.5-1.4-.4-3-2-3.1-1.6-.1-2.8 1.2-3.2 2.8-.4 1.3-1.4 2.3-2.8 2.5"/>'},
+    {"id": "aquarius", "name": "水瓶座", "short": "水瓶", "en": "aquarius", "element": "air", "start": (1, 20), "end": (2, 18),
+     "paths": '<path d="M2.6 8.2 5.4 5.6l2.8 2.6 2.8-2.6 2.8 2.6 3.6-2.6M2.6 13.8l2.8-2.6 2.8 2.6 2.8-2.6 2.8 2.6 3.6-2.6"/>'},
+    {"id": "pisces", "name": "双鱼座", "short": "双鱼", "en": "pisces", "element": "water", "start": (2, 19), "end": (3, 20),
+     "paths": '<path d="M5 3.6c2.6 3.6 2.6 9.2 0 12.8M15 3.6c-2.6 3.6-2.6 9.2 0 12.8M3.4 10h13.2"/>'},
+]
+_ZODIAC_DAYS = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+_ZODIAC_BY_ALIAS: dict[str, dict[str, Any]] = {}
+for _z in ZODIAC_SIGNS:
+    _ZODIAC_BY_ALIAS[_z["name"]] = _z
+    _ZODIAC_BY_ALIAS[_z["short"]] = _z
+    _ZODIAC_BY_ALIAS[_z["id"]] = _z
+    _ZODIAC_BY_ALIAS[_z["en"]] = _z
+for _alias, _zid in {
+    "牧羊座": "aries", "牧羊": "aries",
+    "魔羯座": "capricorn", "魔羯": "capricorn", "山羊座": "capricorn", "山羊": "capricorn",
+    "天平座": "libra", "天平": "libra",
+    "宝瓶座": "aquarius", "宝瓶": "aquarius",
+    "人马座": "sagittarius", "人马": "sagittarius",
+    "室女座": "virgo", "室女": "virgo",
+}.items():
+    if _zid in _ZODIAC_BY_ALIAS:
+        _ZODIAC_BY_ALIAS[_alias] = _ZODIAC_BY_ALIAS[_zid]
+
+
+def _zodiac_from_md(month: int, day: int) -> dict[str, Any] | None:
+    if month < 1 or month > 12 or day < 1 or day > _ZODIAC_DAYS[month]:
+        return None
+    md = month * 100 + day
+    for z in ZODIAC_SIGNS:
+        s = z["start"][0] * 100 + z["start"][1]
+        e = z["end"][0] * 100 + z["end"][1]
+        if (s <= e and s <= md <= e) or (s > e and (md >= s or md <= e)):
+            return z
+    return None
+
+
+def resolve_zodiac(raw: str | None) -> dict[str, Any] | None:
+    if not isinstance(raw, str):
+        return None
+    trimmed = raw.strip()
+    if not trimmed:
+        return None
+    direct = _ZODIAC_BY_ALIAS.get(trimmed) or _ZODIAC_BY_ALIAS.get(trimmed.lower())
+    if direct:
+        return direct
+    for z in ZODIAC_SIGNS:
+        if z["name"] in trimmed:
+            return z
+    m = re.search(r"(?:^|\D)(?:(?:19|20)\d{2}\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?(?:\D|$)", trimmed)
+    if m:
+        return _zodiac_from_md(int(m.group(1)), int(m.group(2)))
+    m = re.search(r"(?:^|\D)(?:19|20)\d{2}\s*[-/._\s]\s*(\d{1,2})\s*[-/._\s]\s*(\d{1,2})(?:\D|$)", trimmed)
+    if m:
+        return _zodiac_from_md(int(m.group(1)), int(m.group(2)))
+    m = re.match(r"^(\d{1,2})\s*[-/._]\s*(\d{1,2})$", trimmed)
+    if m:
+        return _zodiac_from_md(int(m.group(1)), int(m.group(2)))
+    m = re.match(r"^(?:19|20)\d{2}(\d{2})(\d{2})$", trimmed)
+    if m:
+        return _zodiac_from_md(int(m.group(1)), int(m.group(2)))
+    m = re.match(r"^(\d{2})(\d{2})$", trimmed)
+    if m:
+        return _zodiac_from_md(int(m.group(1)), int(m.group(2)))
+    return None
+
+
+def zodiac_svg_markup(sign: dict[str, Any]) -> str:
+    return (
+        '<svg class="zodiac-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" '
+        'stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        f'{sign["paths"]}</svg>'
+    )
 
 # Pure magenta chroma-key outside #crop-root (never appears in warm-paper card chrome)
 CHROMA_HEX = "#ff00ff"
@@ -417,7 +513,17 @@ def render_draw_html(result: dict[str, Any], sender_name: str) -> str:
 
         life_items: list[str] = []
         if c["birthday"]:
-            life_items.append(f'<div><dt>生日</dt><dd><strong>{esc(c["birthday"])}</strong></dd></div>')
+            z_sign = resolve_zodiac(c["birthday"])
+            if z_sign:
+                life_items.append(
+                    f'<div class="zodiac-cell"><dt>星座</dt><dd>'
+                    f'<span class="zodiac-val el-{esc(z_sign["element"])}">'
+                    f'<span class="zodiac-ico">{zodiac_svg_markup(z_sign)}</span>'
+                    f'<strong>{esc(z_sign["name"])}</strong>'
+                    f'</span></dd></div>'
+                )
+            else:
+                life_items.append(f'<div><dt>生日</dt><dd><strong>{esc(c["birthday"])}</strong></dd></div>')
         if c["mbti"]:
             life_items.append(
                 f'<div><dt>MBTI</dt><dd><strong class="mbti-val">{esc(c["mbti"])}</strong></dd></div>'
@@ -1023,6 +1129,20 @@ def render_draw_html(result: dict[str, Any], sender_name: str) -> str:
   }}
   .life dd strong {{ font-size: 1.12em; font-variant-numeric: tabular-nums; }}
   .life .mbti-val {{ letter-spacing: .12em; color: #8a5a1c; }}
+  .el-fire {{ --z-ink: #a44825; --z-bg: linear-gradient(155deg, #fff4e8, #f5dac2); --z-ring: #c9693b48; }}
+  .el-earth {{ --z-ink: #6e591c; --z-bg: linear-gradient(155deg, #faf4df, #eadcb5); --z-ring: #9d7f2e4a; }}
+  .el-air {{ --z-ink: #2c5577; --z-bg: linear-gradient(155deg, #edf4fa, #d5e4f0); --z-ring: #4b7da548; }}
+  .el-water {{ --z-ink: #5a3c7c; --z-bg: linear-gradient(155deg, #f4eefb, #e1d3f2); --z-ring: #7c5aa348; }}
+  .life .zodiac-cell dd {{ display: flex; align-items: center; justify-content: center; }}
+  .zodiac-val {{ display: inline-flex; align-items: center; justify-content: center; gap: .36em; max-width: 100%; }}
+  .zodiac-val strong {{ font-size: 1.06em; letter-spacing: .04em; color: var(--ink); }}
+  .zodiac-ico {{
+    width: 1.42em; height: 1.42em; border-radius: 50%; flex: none;
+    display: inline-grid; place-items: center;
+    background: var(--z-bg); color: var(--z-ink);
+    box-shadow: inset 0 0 0 1px var(--z-ring), inset 0 1px 0 #ffffffc0, 0 1px 2px #221b2514;
+  }}
+  .zodiac-ico .zodiac-svg {{ width: 74%; height: 74%; display: block; }}
 
   /* wish */
   .wish {{

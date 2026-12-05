@@ -1,5 +1,6 @@
 import { GROUP_ID_BASE, GROUP_QUESTIONS } from '../data/group-questions';
 import type { GroupMemberRecord } from './types';
+import { normalizeBirthdayToZodiac } from './zodiac';
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -234,7 +235,7 @@ export function computeGroupCardsPure(
       remaining: null,
       maxAge: 240,
       female: Boolean(item.rec.avatar?.female),
-      birthday: item.rec.birthday || '',
+      birthday: normalizeBirthdayToZodiac(item.rec.birthday || ''),
       mbti: item.rec.mbti || '',
       wish: item.rec.wish || '',
       wishKind: 'group',

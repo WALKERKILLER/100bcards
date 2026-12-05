@@ -3,6 +3,7 @@ import { GROUP_QUESTIONS, MBTI_LIST, STUDIO_SKINS, STUDIO_HAIRS, STUDIO_CLOTHS,
 import type { GroupAvatar } from './types';
 import { ATTRIBUTE_NAMES, TOTAL_POPULATION } from './group-scoring';
 import { GROUP_ID_BASE } from '../data/group-questions';
+import { normalizeBirthdayToZodiac } from './zodiac';
 
 export const QUESTIONNAIRE_VERSION = 1;
 export class DataError extends Error {}
@@ -49,7 +50,8 @@ export function validateDraft(value: unknown, complete = false): GroupDraft {
     if (typeof value[key] !== 'string' || value[key].length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value[key])) throw new DataError('档案字段无效');
     return value[key].trim();
   };
-  const name = text('name', 20), role = text('role', 16), wish = text('wish', 48), birthday = text('birthday', 20), mbti = text('mbti', 4);
+  const name = text('name', 20), role = text('role', 16), wish = text('wish', 48), rawBirthday = text('birthday', 20), mbti = text('mbti', 4);
+  const birthday = complete ? normalizeBirthdayToZodiac(rawBirthday) : rawBirthday;
   if (mbti && !(MBTI_LIST as readonly string[]).includes(mbti)) throw new DataError('MBTI 无效');
   if (!Array.isArray(value.answers) || value.answers.length !== 20) throw new DataError('问卷答案格式无效');
   const answers = value.answers.map((v, i) => {

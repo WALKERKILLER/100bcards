@@ -40,10 +40,19 @@ body:not([data-screen="home"]) .topbar{display:none}
 .group-entry-btn:active{transform:translateY(1px)}
 @media(hover:hover){.group-entry-btn:hover{border-color:#b78838;transform:translateY(-1px)}}
 
-/* 群友卡面：生日 / MBTI 替代寿命栏 */
+/* 群友卡面：星座 / MBTI 替代寿命栏 */
 .life.group-life{grid-template-columns:repeat(2,minmax(0,1fr))}
 .life.group-life.single{grid-template-columns:1fr}
 .life.group-life .mbti-val{letter-spacing:.12em;color:var(--gold2)}
+.el-fire{--z-ink:#a44825;--z-bg:linear-gradient(155deg,#fff4e8,#f5dac2);--z-ring:#c9693b48}
+.el-earth{--z-ink:#6e591c;--z-bg:linear-gradient(155deg,#faf4df,#eadcb5);--z-ring:#9d7f2e4a}
+.el-air{--z-ink:#2c5577;--z-bg:linear-gradient(155deg,#edf4fa,#d5e4f0);--z-ring:#4b7da548}
+.el-water{--z-ink:#5a3c7c;--z-bg:linear-gradient(155deg,#f4eefb,#e1d3f2);--z-ring:#7c5aa348}
+.life.group-life .zodiac-cell dd{display:flex;align-items:center;justify-content:center}
+.zodiac-val{display:inline-flex;align-items:center;justify-content:center;gap:.36em;max-width:100%;min-width:0}
+.zodiac-val strong{font-size:1.06em;letter-spacing:.04em;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.zodiac-ico{width:1.42em;height:1.42em;border-radius:50%;flex:none;display:inline-grid;place-items:center;background:var(--z-bg);color:var(--z-ink);box-shadow:inset 0 0 0 1px var(--z-ring),inset 0 1px 0 #ffffffc0,0 1px 2px #221b2514}
+.zodiac-ico .zodiac-svg{width:74%;height:74%;display:block}
 
 /* 群友限定问卷与捏脸全屏视图 */
 #groupView{width:100%;max-width:560px;margin:0 auto;padding:6px 0 32px}
@@ -137,6 +146,28 @@ body[data-screen="group"] .frame{max-width:620px}
 .grp-chips{display:flex;flex-wrap:wrap;gap:5px}
 .grp-chip{height:27px;padding:0 10px;border-radius:99px;border:1px solid #dfd3bc;background:#faf6ec;color:var(--ink);font:700 11px/1 Archive,system-ui,sans-serif;cursor:pointer;transition:all .14s}
 .grp-chip[aria-pressed="true"]{background:#221b25;color:#fff;border-color:#221b25}
+.grp-birth-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.grp-birth-row .grp-input{flex:1;min-width:0}
+.grp-zodiac-live{flex:none}
+.grp-zodiac-live[hidden]{display:none}
+.grp-zodiac-pill{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 11px 0 8px;border-radius:12px;background:var(--z-bg);border:1px solid var(--z-ring);box-shadow:inset 0 1px 0 #ffffffcc,0 2px 6px -4px #3a2a1a40;white-space:nowrap}
+.grp-zodiac-pill .grp-zodiac-ico{width:22px;height:22px;background:#fffdf9e0;box-shadow:inset 0 0 0 1px var(--z-ring)}
+.grp-zodiac-pill b{font:800 12px/1 Archive,system-ui,sans-serif;letter-spacing:.05em;color:var(--ink)}
+.grp-zodiac-pill i{font:600 10px/1 Archive,system-ui,sans-serif;font-style:normal;font-variant-numeric:tabular-nums;color:var(--z-ink);opacity:.88}
+.grp-zodiac-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.grp-zodiac-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:46px;padding:6px 4px;border-radius:11px;border:1px solid #dfd3bc;background:#fffdf9;color:var(--ink);cursor:pointer;box-shadow:0 1px 0 #e4d8c1,inset 0 1px 0 #fff;transition:transform .13s var(--ease),border-color .16s,background .16s,box-shadow .16s}
+.grp-zodiac-top{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:0}
+.grp-zodiac-ico{width:19px;height:19px;border-radius:50%;flex:none;display:inline-grid;place-items:center;background:var(--z-bg);color:var(--z-ink);box-shadow:inset 0 0 0 1px var(--z-ring)}
+.grp-zodiac-ico .zodiac-svg{width:74%;height:74%;display:block}
+.grp-zodiac-btn b{font:750 11.5px/1 Archive,system-ui,sans-serif;letter-spacing:.04em}
+.grp-zodiac-btn small{font:600 9.5px/1.1 Archive,system-ui,sans-serif;color:var(--dim);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+@media(hover:hover){.grp-zodiac-btn:hover{border-color:#b88835;background:#fffaf0;transform:translateY(-1px)}}
+.grp-zodiac-btn:active{transform:translateY(1px)}
+.grp-zodiac-btn[aria-pressed="true"]{background:linear-gradient(180deg,#3d315a,#201836);color:#ffe7a0;border-color:#3d315a;box-shadow:0 2px 8px -2px #1f183358,inset 0 0 0 1px #e6c27a55}
+.grp-zodiac-btn[aria-pressed="true"] .grp-zodiac-ico{background:#ffe7a022;color:#ffe7a0;box-shadow:inset 0 0 0 1px #ffe7a066}
+.grp-zodiac-btn[aria-pressed="true"] small{color:#e5d8f7cc}
+@media(max-width:460px){.grp-birth-row{flex-wrap:wrap}.grp-zodiac-live{width:100%}.grp-zodiac-pill{width:100%;justify-content:center;box-sizing:border-box}}
+@media(max-width:420px){.grp-zodiac-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}}
 .grp-mbti-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .grp-mbti-btn{height:30px;border-radius:9px;border:1px solid #dfd3bc;background:#fff;color:var(--ink);font:750 11px/1 Archive,system-ui,sans-serif;letter-spacing:.06em;cursor:pointer;transition:all .14s}
 .grp-mbti-btn[aria-pressed="true"]{background:linear-gradient(180deg,#3d315a,#201836);color:#ffe7a0;border-color:#3d315a;box-shadow:0 2px 6px #1f183340}

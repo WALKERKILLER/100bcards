@@ -413,4 +413,55 @@ describe('cloud trust and publication boundaries', () => {
     expect(avatarOk.headers.get('content-type')).toBe('image/png');
     expect((await call('/leaderboard/avatar/rank_one','GET',undefined,u3.cookie)).status).toBe(404);
   });
+  it('converts existing stored birthdays in group_members and group_cards to zodiac signs idempotently without changing scores or tiers',async()=>{
+    const {call,login,db,service}=await fixture();
+    const u1=await login('zodiac_u1'),u2=await login('zodiac_u2');
+    const publishUser=async(u:any,name:string,birthday:string)=>{
+      const base=source();
+      const draftPatch:any=patch({...base,name,birthday});
+      delete draftPatch.answers;
+      const dRes=await call('/me/group-card/draft','PATCH',{timeline:u.boot.timeline,expectedDraftRevision:0,baseMemberRevision:0,patch:draftPatch},u.cookie);
+      expect(dRes.status).toBe(200);
+      const own=await dRes.json() as any;
+      const pRes=await call('/me/group-card/publish','POST',{timeline:u.boot.timeline,expectedDraftRevision:own.draftRevision,expectedMemberRevision:own.memberRevision,mutationId:randomUUID()},u.cookie);
+      expect(pRes.status).toBe(200);
+      return await pRes.json() as any;
+    };
+    await publishUser(u1,'阿牛','05月20日');
+    await publishUser(u2,'阿密','保密');
+    const poolBefore=service.pool();
+    const card1Before=poolBefore.cards.find((c:any)=>c.name==='阿牛');
+    const card2Before=poolBefore.cards.find((c:any)=>c.name==='阿密');
+    expect(card1Before.birthday).toBe('金牛座');
+    expect(card2Before.birthday).toBe('保密');
+
+    // Simulate legacy database rows storing raw date strings prior to zodiac rollout
+    const legacyRow=db.prepare('SELECT id,uid,source,draft FROM group_members WHERE owner_id=?').get(u1.boot.user.id) as any;
+    const src=JSON.parse(legacyRow.source); src.birthday='1999-12-25';
+    const drf=JSON.parse(legacyRow.draft); drf.birthday='12月25日';
+    db.prepare('UPDATE group_members SET source=?, draft=? WHERE id=?').run(JSON.stringify(src),JSON.stringify(drf),legacyRow.id);
+    const legacyCardRow=db.prepare('SELECT card FROM group_cards WHERE uid=?').get(legacyRow.uid) as any;
+    const legacyCard=JSON.parse(legacyCardRow.card); legacyCard.birthday='1999-12-25';
+    db.prepare('UPDATE group_cards SET card=? WHERE uid=?').run(JSON.stringify(legacyCard),legacyRow.uid);
+
+    const mig1=service.migrateBirthdaysToZodiac();
+    expect(mig1.updatedMembers).toBe(1);
+    expect(mig1.poolRebuilt).toBe(true);
+
+    const afterRow=db.prepare('SELECT source,draft FROM group_members WHERE id=?').get(legacyRow.id) as any;
+    expect(JSON.parse(afterRow.source).birthday).toBe('摩羯座');
+    expect(JSON.parse(afterRow.draft).birthday).toBe('摩羯座');
+    const poolAfter=service.pool();
+    const card1After=poolAfter.cards.find((c:any)=>c.name==='阿牛');
+    expect(card1After.birthday).toBe('摩羯座');
+    expect(card1After.score).toBe(card1Before.score);
+    expect(card1After.tier).toBe(card1Before.tier);
+    expect(poolAfter.cards.find((c:any)=>c.name==='阿密').birthday).toBe('保密');
+
+    // Second run is a strict no-op (does not bump pool_revision)
+    const mig2=service.migrateBirthdaysToZodiac();
+    expect(mig2.updatedMembers).toBe(0);
+    expect(mig2.poolRebuilt).toBe(false);
+    expect(mig2.poolRevision).toBe(mig1.poolRevision);
+  });
 });

@@ -10,7 +10,15 @@ mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
 const db = openDatabase(filename);
 try {
   const [command, argument] = process.argv.slice(2);
-  if (command === 'migrate') migrate(db);
+  if (command === 'migrate') {
+    migrate(db);
+    const zodiacRes = new Service(db).migrateBirthdaysToZodiac();
+    if (zodiacRes.updatedMembers || zodiacRes.poolRebuilt) {
+      console.log(
+        `Converted ${zodiacRes.updatedMembers} group member record(s) to zodiac signs (poolRebuilt=${zodiacRes.poolRebuilt}, poolRevision=${zodiacRes.poolRevision})`,
+      );
+    }
+  }
   else if (command === 'backup' && argument) {
     const target=resolve(argument);mkdirSync(dirname(target),{recursive:true,mode:0o700});await db.backup(target);
   }

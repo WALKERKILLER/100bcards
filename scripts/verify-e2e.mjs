@@ -195,10 +195,11 @@ try {
     const card = document.getElementById('grpShowcaseCard');
     const txt = card?.textContent || '';
     return !!card && !!card.querySelector('.portrait canvas') && !!card.querySelector('.radar svg')
-      && txt.includes('星辰小柚') && txt.includes('05月20日') && txt.includes('ENFP')
+      && !!card.querySelector('.zodiac-val svg')
+      && txt.includes('星辰小柚') && txt.includes('金牛座') && txt.includes('ENFP')
       && !txt.includes('还能活') && !txt.includes('一生寿命');
   })()`);
-  assert(cardOk, 'summoned 3D group card renders portrait, radar, birthday, MBTI, and hides lifespan');
+  assert(cardOk, 'summoned 3D group card renders portrait, radar, zodiac sign with icon, MBTI, and hides lifespan');
 
   // Admin passphrase gate (reject wrong -> accept default)
   await cdp.eval(`document.getElementById('groupAdminBtn').click()`);

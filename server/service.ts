@@ -4,6 +4,7 @@ import { cleanSave, emptyDraft, publicProjection, validateDraft, object, withdra
 import { computeGroupCardsPure, hashNormal, strHash32 } from '../src/core/group-psychometrics';
 import { groupScoringDeps } from '../src/core/group-scoring';
 import { levelOdds } from '../src/core/level-odds';
+import { normalizeBirthdayToZodiac } from '../src/core/zodiac';
 import { GROUP_ABILITIES, GROUP_ID_BASE } from '../src/data/group-questions';
 import { BASE_ABILITIES } from '../src/data/abilities.js';
 import { conflict, DomainError } from './db';
@@ -168,7 +169,76 @@ export class Service {
     this.db.prepare('UPDATE server_state SET pool_revision=pool_revision+1 WHERE id=1').run();
     this.event(null, 'pool.changed', this.state().pool_revision);
   }
+  migrateBirthdaysToZodiac() {
+    return this.db.transaction(() => {
+      const rows = this.db
+        .prepare('SELECT id, uid, source, draft, published FROM group_members')
+        .all() as Array<{ id: string; uid: number; source: string | null; draft: string; published: number }>;
+      const upd = this.db.prepare('UPDATE group_members SET source=?, draft=? WHERE id=?');
+      let updatedMembers = 0;
+      let needsPoolRebuild = false;
+
+      for (const row of rows) {
+        let changed = false;
+        let sourceStr = row.source;
+        let draftStr = row.draft;
+
+        if (sourceStr) {
+          const parsed = JSON.parse(sourceStr) as Record<string, any>;
+          if (typeof parsed.birthday === 'string') {
+            const next = normalizeBirthdayToZodiac(parsed.birthday);
+            if (next !== parsed.birthday) {
+              parsed.birthday = next;
+              sourceStr = JSON.stringify(parsed);
+              changed = true;
+              if (row.published) needsPoolRebuild = true;
+            }
+          }
+        }
+        if (draftStr) {
+          const parsed = JSON.parse(draftStr) as Record<string, any>;
+          if (typeof parsed.birthday === 'string') {
+            const next = normalizeBirthdayToZodiac(parsed.birthday);
+            if (next !== parsed.birthday) {
+              parsed.birthday = next;
+              draftStr = JSON.stringify(parsed);
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          upd.run(sourceStr, draftStr, row.id);
+          updatedMembers += 1;
+        }
+      }
+
+      if (!needsPoolRebuild) {
+        const cardRows = this.db.prepare('SELECT card FROM group_cards').all() as Array<{ card: string }>;
+        for (const cr of cardRows) {
+          const card = JSON.parse(cr.card) as Record<string, any>;
+          if (!card.withdrawn && typeof card.birthday === 'string') {
+            if (normalizeBirthdayToZodiac(card.birthday) !== card.birthday) {
+              needsPoolRebuild = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (needsPoolRebuild) {
+        const projections = computeGroupCardsPure(this.roster(), groupScoringDeps);
+        this.rebuildPool(projections);
+      }
+
+      return {
+        updatedMembers,
+        poolRebuilt: needsPoolRebuild,
+        poolRevision: this.state().pool_revision,
+      };
+    }).immediate();
+  }
   recomputePublishedPool() {
+    this.migrateBirthdaysToZodiac();
     const projections = computeGroupCardsPure(this.roster(), groupScoringDeps);
     return this.db.transaction(() => {
       this.rebuildPool(projections);

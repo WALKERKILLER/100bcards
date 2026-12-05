@@ -161,6 +161,28 @@ class TestAstrBotPlugin(unittest.TestCase):
         three_html = render_draw_html(three_res, sender_name="测试群友")
         self.assertIn("ur-motes", three_html)
 
+        # Zodiac mapping + custom SVG icon on rendered card, plus custom text fallback & optional blank
+        self.assertIn("<dt>星座</dt>", single_html)
+        self.assertIn("金牛座", single_html)
+        self.assertIn("zodiac-val el-earth", single_html)
+        self.assertIn('class="zodiac-svg"', single_html)
+
+        custom_bday_card = {**sample_card(900_000_000_004, "神秘人", tier=0, score=80), "birthday": "保密"}
+        custom_html = render_draw_html(
+            {**res, "drawn": [{"card": custom_bday_card, "isNew": False, "tagsResolved": []}]},
+            sender_name="测试群友",
+        )
+        self.assertIn("<dt>生日</dt><dd><strong>保密</strong></dd>", custom_html)
+
+        blank_bday_card = {**sample_card(900_000_000_005, "无星人", tier=0, score=80), "birthday": ""}
+        blank_html = render_draw_html(
+            {**res, "drawn": [{"card": blank_bday_card, "isNew": False, "tagsResolved": []}]},
+            sender_name="测试群友",
+        )
+        self.assertNotIn("<dt>星座</dt>", blank_html)
+        self.assertNotIn("<dt>生日</dt>", blank_html)
+        self.assertIn("life group-life single", blank_html)
+
     @unittest.skipUnless(HAS_AIOHTTP, "aiohttp not installed in local python")
     def test_api_config_normalization_and_same_host_redirect_preserves_auth(self) -> None:
         from astrbot_plugin_100bcards.api_client import CardsApiClient, CardsApiConfig

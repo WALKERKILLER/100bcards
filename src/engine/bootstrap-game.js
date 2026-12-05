@@ -25,6 +25,9 @@ import {
   strHash32, hashNormal, normalTailProb, groupRosterSig, computeGroupCardsPure,
 } from '../core/group-psychometrics';
 import {
+  ZODIAC_SIGNS, resolveZodiac, normalizeBirthdayToZodiac, zodiacSvgMarkup,
+} from '../core/zodiac';
+import {
   SHELF_INTERVAL, BASE_GIFT, BASE_GIFT_N, BASE_CD, MARKET_FREE, MARKET_GROUP_FREE, MARKET_MEME_FREE,
   SHELF_WEIGHTS, SHELF_TIER, dayKey, shelfSlot, slotKey,
   readGoldClaimLevel, readGroupClaimLevel, readMemeClaimLevel, milestoneNeed, goldNeed, groupNeed, memeNeed, baseLeft,
@@ -6577,6 +6580,7 @@ function toHant(s){
   S2T_CACHE.set(s,out);return out;
 }
 registerI18nLocales(I18N, i18nWishes, { WU_ZETIAN_EMPRESS_WISH, WU_ZETIAN_ROLES });
+if(I18N.en?.words){Object.assign(I18N.en.words,{'星座':'Zodiac','星座 / 生日':'Zodiac / Birthday'});for(const z of ZODIAC_SIGNS)I18N.en.words[z.name]=z.enName;}
 
 /* ===================== presentation layer: sound, motion, interface ===================== */
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -7350,7 +7354,8 @@ function renderPerson(p,source,animate=false,opts={}){
   let lifeBlock='';
   if(p.isGroup){
     const items=[];
-    if(p.birthday)items.push(`<div><dt>生日</dt><dd><strong>${safe(p.birthday)}</strong></dd></div>`);
+    const zItem=groupZodiacLifeItem(p.birthday);
+    if(zItem)items.push(zItem);
     if(p.mbti)items.push(`<div><dt>MBTI</dt><dd><strong class="mbti-val">${safe(p.mbti)}</strong></dd></div>`);
     if(items.length)lifeBlock=`<dl class="life group-life${items.length===1?' single':''}">${items.join('')}</dl>`;
   }else{
@@ -8031,7 +8036,17 @@ function getBinderSearchEntry(key){
   }
   if(p.isGroup){
     if(p.mbti){const fm=makeSearchField('meta',68,p.mbti,p.mbti,'MBTI',false,false);if(fm)fields.push(fm);}
-    if(p.birthday){const fb=makeSearchField('year',50,p.birthday,p.birthday,'生日',false,false);if(fb)fields.push(fb);}
+    if(p.birthday){
+      const zSign=resolveZodiac(p.birthday);
+      if(zSign){
+        const dispZ=localizedText(zSign.name);
+        const fz=makeSearchField('year',54,dispZ,dispZ,'星座',true,false);if(fz)fields.push(fz);
+        if(zSign.name!==dispZ){const fz2=makeSearchField('year',52,zSign.name,dispZ,'星座',true,false);if(fz2)fields.push(fz2);}
+        const fz3=makeSearchField('year',50,zSign.shortName,dispZ,'星座',false,false);if(fz3)fields.push(fz3);
+      }else{
+        const fb=makeSearchField('year',50,p.birthday,p.birthday,'生日',false,false);if(fb)fields.push(fb);
+      }
+    }
   }
   for(const tag of p.tags){
     const zhTag=abilityByIndex(tag.i)?.name;
@@ -10624,6 +10639,31 @@ function updateQQStatusDom(){
   const txt=el.querySelector('span');
   if(txt)txt.textContent=grpState.qqStatus;
 }
+function groupZodiacLifeItem(raw){
+  const trimmed=typeof raw==='string'?raw.trim():'';
+  if(!trimmed)return '';
+  const sign=resolveZodiac(trimmed);
+  if(!sign)return `<div><dt>生日</dt><dd><strong>${safe(trimmed)}</strong></dd></div>`;
+  return `<div class="zodiac-cell"><dt>星座</dt><dd><span class="zodiac-val el-${sign.element}" title="${safe(sign.name)} · ${safe(sign.range)}"><span class="zodiac-ico">${zodiacSvgMarkup(sign)}</span><strong>${safe(sign.name)}</strong></span></dd></div>`;
+}
+function groupZodiacLiveMarkup(raw){
+  const trimmed=typeof raw==='string'?raw.trim():'';
+  if(!trimmed)return '';
+  const sign=resolveZodiac(trimmed);
+  if(!sign)return '';
+  return `<span class="grp-zodiac-pill el-${sign.element}"><span class="grp-zodiac-ico">${zodiacSvgMarkup(sign)}</span><b>${safe(sign.name)}</b><i>${safe(sign.range)}</i></span>`;
+}
+function syncGroupZodiacUi(){
+  const sign=resolveZodiac(grpState.birthday);
+  const live=byId('grpZodiacLive');
+  if(live){
+    const markup=groupZodiacLiveMarkup(grpState.birthday);
+    live.innerHTML=markup;
+    live.hidden=!markup;
+  }
+  const activeName=sign?sign.name:'';
+  byId('groupBody')?.querySelectorAll('[data-grp-zodiac]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.grpZodiac===activeName)));
+}
 function paintGroupPreview(){
   const canvas=byId('grpPreviewCanvas');
   if(!canvas)return;
@@ -10633,7 +10673,8 @@ function paintGroupPreview(){
   if(cloudMode)queueMicrotask(stageCloudGroup);
   const nameEl=byId('grpPreviewName'),subEl=byId('grpPreviewSub');
   if(nameEl)nameEl.textContent=grpState.name.trim()||'群友预览';
-  if(subEl)subEl.textContent=[grpState.mbti,grpState.birthday].filter(Boolean).join(' · ')||'群友限定';
+  const dispBirth=normalizeBirthdayToZodiac(grpState.birthday);
+  if(subEl)subEl.textContent=[grpState.mbti,dispBirth].filter(Boolean).join(' · ')||'群友限定';
 }
 function randomizeStudioAvatar(){
   const pickOne=arr=>arr[Math.floor(Math.random()*arr.length)];
@@ -10756,7 +10797,8 @@ function mountGroupShowcaseCard(container,person,animateEnter=false){
   const tags=person.tags.slice(0,shown).map(tagMarkup).join('')+(person.tags.length>shown?`<button class="ability-more" data-more-tags>查看更多<b>${person.tags.length}</b></button>`:'');
   const originLine=`<p class="origin">群友限定${person.role?' · '+safe(person.role):''}</p>`;
   const items=[];
-  if(person.birthday)items.push(`<div><dt>生日</dt><dd><strong>${safe(person.birthday)}</strong></dd></div>`);
+  const zItem=groupZodiacLifeItem(person.birthday);
+  if(zItem)items.push(zItem);
   if(person.mbti)items.push(`<div><dt>MBTI</dt><dd><strong class="mbti-val">${safe(person.mbti)}</strong></dd></div>`);
   const lifeBlock=items.length?`<dl class="life group-life${items.length===1?' single':''}">${items.join('')}</dl>`:'';
   container.innerHTML=`<div class="grp-showcase-wrap"><div class="grp-showcase-aura ${grade}" aria-hidden="true"></div><div class="card-stage ${grade} lit grp-showcase-stage"><article class="card rarity-frame ${grade} grp-showcase-card${animateEnter?' entering':''}" id="grpShowcaseCard"><div class="card-body">${[1,2,3].map(z=>`<i class="edge" style="--z:-${z}px"></i>`).join('')}<div class="card-inner">${person.tier===3?`<div class="twinkles" aria-hidden="true">${'<i></i>'.repeat(11)}</div>`:''}${person.tier===4?`<div class="ur-motes" aria-hidden="true">${UR_MOTES}</div>`:''}<div class="portrait"><canvas width="672" height="352" aria-hidden="true"></canvas><div class="portrait-meta">${serial(person)}</div></div><div class="record"><div class="record-content"><div class="name-row"><span class="rarity name-grade ${grade}">${grade}</span><h2>${safe(person.name)}</h2><span class="card-score" aria-label="${person.score} 分">${person.score}</span></div>${originLine}${lifeBlock}${person.wish?`<p class="wish"><b>此时的愿望</b>「${safe(person.wish)}」</p>`:''}${radarMarkup(person.attributes)}<div class="tags-heading"><strong>天赋</strong></div>${tags?`<div class="tag-row two">${tags}</div>`:`<p class="no-rare">无</p>`}</div></div></div></div><span class="grp-showcase-sheen" aria-hidden="true"></span></article></div></div>`;
@@ -10804,7 +10846,7 @@ function submitGroupMember(){
     name:name.slice(0,20),
     role:grpState.role.trim().slice(0,16),
     wish:grpState.wish.trim().slice(0,48),
-    birthday:grpState.birthday.trim().slice(0,20),
+    birthday:normalizeBirthdayToZodiac(grpState.birthday),
     mbti:grpState.mbti||'',
     answers:grpState.answers.slice(),
     avatar:{...grpState.avatar},
@@ -10828,7 +10870,7 @@ function renderGroupView(){
   if(cloudMode&&grpState.step==='intro'){renderCloudGroupIntro(body);return;}
   if(cloudMode&&grpState.step==='draft-compare'){
     const local=activeHooks.cloud.getSnapshot().draft||emptyDraft(),remote=grpState.remoteDraft?.draft||emptyDraft();
-    const profile=[['name','昵称'],['role','头衔'],['wish','愿望'],['birthday','生日'],['mbti','MBTI']].filter(([k])=>local[k]!==remote[k]).map(([k,label])=>`<div class="cloud-diff-card"><b>${label}</b><div class="cloud-diff-cols"><div class="cloud-diff-side"><span>本机</span>${safe(local[k]||'未填写')}</div><div class="cloud-diff-side"><span>云端</span>${safe(remote[k]||'未填写')}</div></div></div>`).join('');
+    const profile=[['name','昵称'],['role','头衔'],['wish','愿望'],['birthday','星座 / 生日'],['mbti','MBTI']].filter(([k])=>local[k]!==remote[k]).map(([k,label])=>`<div class="cloud-diff-card"><b>${label}</b><div class="cloud-diff-cols"><div class="cloud-diff-side"><span>本机</span>${safe(local[k]||'未填写')}</div><div class="cloud-diff-side"><span>云端</span>${safe(remote[k]||'未填写')}</div></div></div>`).join('');
     const answers=GROUP_QUESTIONS.map((q,i)=>local.answers[i]===remote.answers[i]?'':`<div class="cloud-diff-card"><b>${String(i+1).padStart(2,'0')}. ${safe(q.text)}</b><div class="cloud-diff-cols"><div class="cloud-diff-side"><span>本机</span>${safe(q.opts.find(o=>o.v===local.answers[i])?.t||'未作答')}</div><div class="cloud-diff-side"><span>云端</span>${safe(q.opts.find(o=>o.v===remote.answers[i])?.t||'未作答')}</div></div></div>`).join('');
     const avatarDiff=JSON.stringify(local.avatar)!==JSON.stringify(remote.avatar)?'<div class="cloud-diff-card"><b>像素形象</b><p class="cloud-hint">本机与云端的形象设置不同。</p></div>':'';
     body.innerHTML=`<div class="grp-card"><h2 id="groupViewTitle">对比草稿</h2><p class="grp-sub">选一份继续编辑，不会立即改动公开卡面。</p><div class="cloud-diff-list">${profile}${answers}${avatarDiff}</div><div class="grp-showcase-tools"><button type="button" class="grp-mini-btn primary-mini" data-cloud-group="keep-local">保留本机修改</button><button type="button" class="grp-mini-btn" data-cloud-group="keep-cloud">采用云端草稿</button><button type="button" class="grp-mini-btn" data-cloud-group="export">导出本机草稿</button></div><p id="grpError" class="grp-error-msg" role="status"></p></div>`;return;
@@ -10855,9 +10897,10 @@ function renderGroupView(){
       return {r,p,grade};
     });
     const q=grpState.adminQuery.trim().toLowerCase();
-    const filtered=q?rows.filter(({r,grade})=>[r.name,r.role,r.mbti,r.birthday,r.wish,grade].join(' ').toLowerCase().includes(q)):rows;
+    const filtered=q?rows.filter(({r,grade})=>[r.name,r.role,r.mbti,r.birthday,normalizeBirthdayToZodiac(r.birthday),r.wish,grade].join(' ').toLowerCase().includes(q)):rows;
     const listHtml=filtered.length?`<div class="grp-roster-list">${filtered.map(({r,grade})=>{
-      const meta=[r.role,r.mbti,r.birthday,r.wish?`「${r.wish}」`:''].filter(Boolean).join(' · ')||'已入池';
+      const dispBirth=normalizeBirthdayToZodiac(r.birthday);
+      const meta=[r.role,r.mbti,dispBirth,r.wish?`「${r.wish}」`:''].filter(Boolean).join(' · ')||'已入池';
       return `<div class="grp-roster-item">
         <div class="grp-roster-thumb"><canvas data-grp-thumb="${r.uid}" width="84" height="44" aria-hidden="true"></canvas></div>
         <div class="grp-roster-info"><strong><span class="grp-roster-grade ${grade}">${grade}</span>${safe(r.name)}</strong><small>${safe(meta)}</small></div>
@@ -10963,7 +11006,7 @@ function renderGroupView(){
       <p class="grp-sub">${cloudMode?'调整你的档案与像素形象。草稿保持私密，保存后自动更新卡池。':'20 道问卷已完成！挑一个专属像素形象，再留下你的愿望与档案信息，即可开启召唤仪式查看你的卡片。'}</p>
       <div class="grp-preview-wrap" style="margin-top:14px">
         <canvas class="grp-preview-canvas" id="grpPreviewCanvas" width="84" height="44"></canvas>
-        <div class="grp-preview-cap"><strong id="grpPreviewName">${safe(grpState.name||'群友预览')}</strong><small id="grpPreviewSub">${safe([grpState.mbti,grpState.birthday].filter(Boolean).join(' · ')||'群友限定')}</small></div>
+        <div class="grp-preview-cap"><strong id="grpPreviewName">${safe(grpState.name||'群友预览')}</strong><small id="grpPreviewSub">${safe([grpState.mbti,normalizeBirthdayToZodiac(grpState.birthday)].filter(Boolean).join(' · ')||'群友限定')}</small></div>
       </div>
       <div class="grp-grid2">
         <div class="grp-form-group">
@@ -11056,8 +11099,12 @@ function renderGroupView(){
         <input class="grp-input" id="grpWishInput" maxlength="48" autocomplete="off" placeholder="写下一句此刻最想实现的心愿或群内语录…" value="${safe(grpState.wish)}">
       </div>
       <div class="grp-form-group">
-        <label class="grp-label" for="grpBirthInput">生日 <span>选填 · 不填则卡片不显示</span></label>
-        <input class="grp-input" id="grpBirthInput" maxlength="20" autocomplete="off" placeholder="例如：05月18日 或 1999-05-18" value="${safe(grpState.birthday)}">
+        <label class="grp-label" for="grpBirthInput">星座 / 生日 <span>选填 · 输入生日自动换算，或直接点选</span></label>
+        <div class="grp-birth-row">
+          <input class="grp-input" id="grpBirthInput" maxlength="20" autocomplete="off" placeholder="输入如 05月18日 / 5.18，或下方直选星座" value="${safe(grpState.birthday)}">
+          <div class="grp-zodiac-live" id="grpZodiacLive"${groupZodiacLiveMarkup(grpState.birthday)?'':' hidden'}>${groupZodiacLiveMarkup(grpState.birthday)}</div>
+        </div>
+        <div class="grp-zodiac-grid" role="group" aria-label="星座选择">${(()=>{const curZ=resolveZodiac(grpState.birthday);return ZODIAC_SIGNS.map(z=>`<button type="button" class="grp-zodiac-btn el-${z.element}" data-grp-zodiac="${z.name}" aria-pressed="${curZ?.id===z.id}" title="${z.name}（${z.range}）"><span class="grp-zodiac-top"><span class="grp-zodiac-ico">${zodiacSvgMarkup(z)}</span><b>${z.shortName}</b></span><small>${z.range}</small></button>`).join('');})()}</div>
       </div>
       <div class="grp-form-group">
         <div class="grp-label">MBTI <span>选填 · 再次点击可取消</span></div>
@@ -11204,7 +11251,7 @@ byId('groupBody').addEventListener('input',event=>{
   if(t.id==='grpNameInput'){grpState.name=t.value;paintGroupPreview();}
   else if(t.id==='grpRoleInput'){grpState.role=t.value;}
   else if(t.id==='grpWishInput'){grpState.wish=t.value;}
-  else if(t.id==='grpBirthInput'){grpState.birthday=t.value;paintGroupPreview();}
+  else if(t.id==='grpBirthInput'){grpState.birthday=t.value;syncGroupZodiacUi();paintGroupPreview();}
   else if(t.id==='grpQQInput'){grpState.avatar.qq=t.value.replace(/\D/g,'');}
   else if(t.id==='grpAdminSearch'){
     grpState.adminQuery=t.value;
@@ -11272,6 +11319,15 @@ byId('groupBody').addEventListener('click',event=>{
   if(t.closest('#grpQQFetch')){sfx('tick');loadQQAvatarPixel(grpState.avatar.qq);return;}
   if(t.closest('#grpLocalImgBtn')){byId('grpLocalImgFile')?.click();return;}
   if(t.closest('#grpRandomBtn')){sfx('tick');randomizeStudioAvatar();return;}
+  const zodiacBtn=t.closest('[data-grp-zodiac]');
+  if(zodiacBtn){
+    sfx('tick');const val=zodiacBtn.dataset.grpZodiac;
+    const cur=resolveZodiac(grpState.birthday);
+    grpState.birthday=cur&&cur.name===val?'':val;
+    const birthInput=byId('grpBirthInput');
+    if(birthInput)birthInput.value=grpState.birthday;
+    syncGroupZodiacUi();paintGroupPreview();return;
+  }
   const mbtiBtn=t.closest('[data-grp-mbti]');
   if(mbtiBtn){
     sfx('tick');const val=mbtiBtn.dataset.grpMbti;
@@ -11399,7 +11455,7 @@ window.requestIdleCallback?.(prepareCardBackArt);
   };
   if(cloudMode){
     byId('groupBody').addEventListener('input',()=>queueMicrotask(stageCloudGroup));
-    byId('groupBody').addEventListener('click',e=>{if(e.target.closest('[data-grp-opt],[data-grp-mode],[data-grp-mbti],[data-st-skin],[data-st-head],[data-st-hair],[data-st-body],[data-st-cloth],[data-st-hat],[data-st-glasses],[data-st-item],[data-st-scene],[data-st-sky],[data-st-female],#grpRandomBtn'))queueMicrotask(stageCloudGroup);});
+    byId('groupBody').addEventListener('click',e=>{if(e.target.closest('[data-grp-opt],[data-grp-mode],[data-grp-zodiac],[data-grp-mbti],[data-st-skin],[data-st-head],[data-st-hair],[data-st-body],[data-st-cloth],[data-st-hat],[data-st-glasses],[data-st-item],[data-st-scene],[data-st-sky],[data-st-female],#grpRandomBtn'))queueMicrotask(stageCloudGroup);});
   }
   activeHooks.onReady?.(enginePort);
   snapshotEmitter();
