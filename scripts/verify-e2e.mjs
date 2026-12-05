@@ -281,6 +281,33 @@ try {
   })`);
   assert(instantSingle.visible && instantSingle.ctaReady && instantSingle.persisted, 'persisted skipAnim toggle reveals single draws immediately');
 
+  // Replay Group Summon Ceremony still plays and completes even when single-pull skipAnim is enabled
+  await cdp.eval(`document.getElementById('againButton').click()`);
+  await sleep(200);
+  await cdp.eval(`document.getElementById('groupEntryButton').click()`);
+  await sleep(200);
+  await cdp.eval(`document.querySelector('[data-grp-tab="admin"]')?.click()`);
+  await sleep(200);
+  await cdp.eval(`document.querySelector('[data-grp-view]')?.click()`);
+  await sleep(200);
+  await cdp.eval(`document.querySelector('[data-grp-action="replay"]')?.click()`);
+  await sleep(220);
+  const replayOpened = await cdp.eval(`(() => {
+    const ov = document.getElementById('groupSummon');
+    return !!ov && !ov.hidden && ov.classList.contains('active');
+  })()`);
+  assert(replayOpened, 'group summon replay still plays when single-pull skipAnim is enabled');
+  await sleep(2650);
+  const replayFinished = await cdp.eval(`(() => {
+    const ov = document.getElementById('groupSummon');
+    return !!ov && ov.hidden && !!document.getElementById('grpShowcaseCard');
+  })()`);
+  assert(replayFinished, 'group summon replay completes cleanly without getting stuck');
+  await cdp.eval(`document.getElementById('groupBack')?.click()`);
+  await sleep(150);
+  await cdp.eval(`document.getElementById('groupBack')?.click()`);
+  await sleep(200);
+
   // 10. Legacy localStorage reload persistence & Mobile 430x900 sticky bottom bar
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 2, mobile: true });
   await cdp.eval(`(() => {

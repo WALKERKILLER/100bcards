@@ -10407,7 +10407,9 @@ function renderCloudGroupIntro(body){
     ${poolBar}</div>`;
   if(own?.card&&!own.card.withdrawn){
     const published=cloudCards.get(GROUP_ID_BASE+own.uid)||own.card;
-    mountGroupShowcaseCard(byId('grpShowcaseMount'),{...published,x:published.x??Infinity},false);
+    const doAnim=grpState.animateShowcase;
+    grpState.animateShowcase=false;
+    mountGroupShowcaseCard(byId('grpShowcaseMount'),{...published,x:published.x??Infinity},doAnim);
   }
 }
 async function cloudGroupAction(action){
@@ -10431,7 +10433,10 @@ async function cloudGroupAction(action){
       await activeHooks.cloud.withdraw();grpState.clearArmed=false;renderGroupView();return;
     }
     if(action==='replay'){
-      const p=activeHooks.cloud.getSnapshot().own?.card;if(p)playGroupSummon({...p,x:p.x??Infinity},()=>renderGroupView());return;
+      const own=activeHooks.cloud.getSnapshot().own;
+      const p=(own?cloudCards.get(GROUP_ID_BASE+own.uid):null)||own?.card;
+      if(p){grpState.animateShowcase=true;playGroupSummon({...p,x:p.x??Infinity},()=>renderGroupView());}
+      return;
     }
     if(action==='preview'){
       stageCloudGroup();
@@ -10444,7 +10449,7 @@ async function cloudGroupAction(action){
       const btn=byId('grpSubmitBtn');if(btn)btn.disabled=true;
       const own=await activeHooks.cloud.publishDraft();
       grpState.step='intro';
-      if(first)playGroupSummon({...own.card,x:own.card.x??Infinity},()=>renderGroupView());else renderGroupView();
+      if(first){grpState.animateShowcase=true;playGroupSummon({...own.card,x:own.card.x??Infinity},()=>renderGroupView());}else renderGroupView();
     }
   }catch(e){cloudGroupError(e);const btn=byId('grpSubmitBtn');if(btn)btn.disabled=false;}
 }
@@ -10693,8 +10698,9 @@ function randomizeStudioAvatar(){
   renderGroupView();
 }
 /* ---------- 二游美学：群友限定卡召唤仪式 & 3D 卡面显化 ---------- */
-let grpSummonTimers=[],grpSummonDoneCb=null;
+let grpSummonTimers=[],grpSummonDoneCb=null,grpSummonRaf=0;
 function stopGroupSummon(){
+  if(grpSummonRaf){cancelAnimationFrame(grpSummonRaf);grpSummonRaf=0;}
   for(const id of grpSummonTimers)clearTimeout(id);
   grpSummonTimers.length=0;
   grpSummonDoneCb=null;
@@ -10705,31 +10711,34 @@ function playGroupSummon(person,onDone){
   stopGroupSummon();
   if(!person){onDone?.();return;}
   const ov=byId('groupSummon');
-  if(!ov||motion.matches||skipAnimOn()){
-    sfx('reveal',person.tier);
+  const tier=Number.isInteger(person.tier)&&RARITIES[person.tier]?person.tier:0;
+  if(!ov||motion.matches){
+    sfx('reveal',tier);
     onDone?.();
     return;
   }
-  const tier=person.tier,grade=RARITIES[tier].key,colors=TIER_COLORS[tier]||TIER_COLORS[0];
+  const grade=RARITIES[tier].key,colors=TIER_COLORS[tier]||TIER_COLORS[0];
   const pill=byId('gsGradePill'),st=byId('gsStatus'),nm=byId('gsName');
   let finished=false;
   const finish=(skipped)=>{
     if(finished)return;
     finished=true;
+    if(grpSummonRaf){cancelAnimationFrame(grpSummonRaf);grpSummonRaf=0;}
     for(const id of grpSummonTimers)clearTimeout(id);
     grpSummonTimers.length=0;
     grpSummonDoneCb=null;
     if(skipped){
       ov.className='grp-summon';ov.hidden=true;ov.setAttribute('aria-hidden','true');
       sfx('reveal',tier);
-      onDone?.();
+      try{onDone?.();}catch{}
       return;
     }
-    onDone?.();
-    ov.classList.add('phase-out');
-    grpSummonTimers.push(setTimeout(()=>{
-      ov.className='grp-summon';ov.hidden=true;ov.setAttribute('aria-hidden','true');
-    },380));
+    try{onDone?.();}finally{
+      ov.classList.add('phase-out');
+      grpSummonTimers.push(setTimeout(()=>{
+        ov.className='grp-summon';ov.hidden=true;ov.setAttribute('aria-hidden','true');
+      },380));
+    }
   };
   grpSummonDoneCb=finish;
   const cx=innerWidth/2,cy=innerHeight*.45,big=Math.hypot(innerWidth,innerHeight)*.45;
@@ -10737,10 +10746,13 @@ function playGroupSummon(person,onDone){
   const startTier=tier>=2?Math.max(0,tier-2):tier;
   ov.className=`grp-summon t${startTier}`;
   ov.hidden=false;ov.setAttribute('aria-hidden','false');
+  void ov.offsetWidth;
   if(pill)pill.textContent='✦ 星轨召唤中';
   if(st)st.textContent='正在编织群友星轨…';
   if(nm)nm.textContent='';
-  requestAnimationFrame(()=>{
+  grpSummonRaf=requestAnimationFrame(()=>{
+    grpSummonRaf=0;
+    if(finished)return;
     ov.classList.add('active','phase-call');
     sfx(tier>=4?'urIntro':'swell',Math.max(1,tier));
   });
@@ -10768,7 +10780,7 @@ function playGroupSummon(person,onDone){
   // Phase 3: 过渡到 3D 完整卡片
   grpSummonTimers.push(setTimeout(()=>finish(false),2280));
 }
-byId('gsSkip')?.addEventListener('click',()=>{if(grpSummonDoneCb)grpSummonDoneCb(true);});
+byId('gsSkip')?.addEventListener('click',()=>{if(grpSummonDoneCb)grpSummonDoneCb(true);else stopGroupSummon();});
 
 function fitGroupCardText(cardEl){
   const content=cardEl?.querySelector('.record-content');
@@ -11445,7 +11457,7 @@ window.requestIdleCallback?.(prepareCardBackArt);
     setCatalog:applyCloudCatalog,
     refreshGroup(){
       document.querySelectorAll('[data-cloud-pool-note]').forEach(el=>el.textContent=groupPoolNote());
-      if(screen==='group'&&grpState.step==='intro')renderGroupView();
+      if(screen==='group'&&grpState.step==='intro'&&!grpSummonDoneCb)renderGroupView();
       const curQq=activeHooks.cloud?.getSnapshot().user?.qqAvatarUrl??null;
       if(screen==='group'&&grpState.step==='profile'&&curQq!==lastRenderedCloudQq){
         lastRenderedCloudQq=curQq;grpState.qqAutoLoaded=false;renderGroupView();
