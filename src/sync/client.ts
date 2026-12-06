@@ -73,6 +73,8 @@ export class CloudClient {
   private maxTimer?: ReturnType<typeof setTimeout>;
   private mirrorTimer?: ReturnType<typeof setTimeout>;
   private persistTimer?: ReturnType<typeof setTimeout>;
+  private commitTimer?: ReturnType<typeof setTimeout>;
+  private pendingSave: GameSave | null = null;
   private mirrorQuotaWarned = false;
   private lastSaveJson = '';
   private events?: EventSource;
@@ -161,9 +163,9 @@ export class CloudClient {
       this.update({ready:true,owner:this.record.owner,own:this.record.own,draft:this.record.draft,status:this.record.owner===GUEST?'local':'offline'});
       void this.reconcile();
       window.addEventListener('online',()=>void this.reconcile());
-      window.addEventListener('pagehide',()=>{if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});});
+      window.addEventListener('pagehide',()=>{this.commitPendingSave(true);if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});});
       document.addEventListener('visibilitychange',()=>{
-        if(document.hidden){if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});}
+        if(document.hidden){this.commitPendingSave(true);if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});}
         else void this.reconcile();
       });
       setInterval(()=>{if(!document.hidden&&!this.events)void this.reconcile();},30_000);
@@ -193,15 +195,31 @@ export class CloudClient {
   }
   initialSave() {return this.record.save??this.legacyInitial;}
   catalog() {return this.pool;}
-  writeSave = (save: GameSave) => {
-    if(!enabled||this.view.locked||this.closing)return;
-    const next=cleanSave(save);
+  private commitPendingSave(immediatePersist = false) {
+    clearTimeout(this.commitTimer);this.commitTimer=undefined;
+    const draft=this.pendingSave;
+    if(!draft||!enabled||this.view.locked||this.closing)return;
+    this.pendingSave=null;
+    const next=cleanSave(draft);
     const nextJson=JSON.stringify(next);
     if(nextJson===this.lastSaveJson)return;
     this.lastSaveJson=nextJson;
     this.record.save=next;this.record.seq++;
     this.scheduleMirror();
-    this.schedulePersist();
+    if(immediatePersist)void this.persist().catch(()=>{});
+    else this.schedulePersist();
+    if(this.record.owner!==GUEST){
+      const nextStatus=this.view.conflict?'conflict':'pending';
+      if(this.view.status!==nextStatus)this.update({status:nextStatus});
+      this.schedule();
+    }
+  }
+  writeSave = (save: GameSave) => {
+    if(!enabled||this.view.locked||this.closing)return;
+    this.pendingSave=save;
+    if(!this.commitTimer){
+      this.commitTimer=setTimeout(()=>this.commitPendingSave(false),120);
+    }
     if(this.record.owner!==GUEST){
       const nextStatus=this.view.conflict?'conflict':'pending';
       if(this.view.status!==nextStatus)this.update({status:nextStatus});
@@ -213,6 +231,7 @@ export class CloudClient {
     this.maxTimer??=setTimeout(()=>{this.maxTimer=undefined;void this.flush();},10_000);
   }
   async flush() {
+    this.commitPendingSave(false);
     if(this.saving||this.closing||this.view.locked||this.view.conflict||!this.boot?.user||this.boot.user.id!==this.record.owner||this.record.seq===this.record.ackSeq||!this.record.save)return;
     this.saving=true;this.update({status:'syncing'});
     const owner=this.record.owner,epoch=this.epoch;
@@ -277,6 +296,7 @@ export class CloudClient {
     events.onerror=()=>{events.close();this.events=undefined;this.update({poolStale:true});};
   }
   async reconcile() {
+    this.commitPendingSave(false);
     if(this.closing||this.authenticating)return;
     if(this.reconciling){this.reconcileAgain=true;return;}
     this.reconciling=true;
@@ -345,6 +365,7 @@ export class CloudClient {
     void this.reconcile();
   }
   async enroll(choice:'device'|'cloud') {
+    this.commitPendingSave(false);
     if(!this.boot?.user)throw new Error('请先登录');
     if(this.engine?.isBusy())throw new Error('请先完成当前抽卡或保存编辑内容');
     if(this.record.owner!==GUEST&&this.record.owner!==this.boot.user.id&&choice==='device')throw new Error('请先切回此档案所属账号');
@@ -367,6 +388,7 @@ export class CloudClient {
     await this.persist();localStorage.setItem(ACTIVE,this.boot.user.id);location.reload();
   }
   async resolve(choice:'device'|'cloud',remote=this.view.conflict) {
+    this.commitPendingSave(false);
     if(!remote||!this.boot)return;
     const epoch=this.epoch;this.assertOwner(epoch);
     if(this.engine?.isBusy()||this.view.editor)throw new Error('请先完成当前抽卡或离开编辑页');
@@ -381,6 +403,7 @@ export class CloudClient {
     if(choice==='cloud')location.reload();else await this.flush();
   }
   async logout() {
+    this.commitPendingSave(false);
     if(this.engine?.isBusy()||this.view.editor)throw new Error('请先保存编辑内容并完成当前抽卡');
     this.authenticating=true;this.epoch++;this.events?.close();this.events=undefined;
     try{await this.persist();await this.api('/auth/logout','POST',{});
@@ -526,7 +549,7 @@ export class CloudClient {
   async deleteAccount() {
     if(!this.boot?.user||this.record.owner!==this.boot.user.id)throw new Error('请先切换到当前账号');
     if(this.engine?.isBusy()||this.view.editor||this.saving||this.draftSaving)throw new Error('请先完成当前操作');
-    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);clearTimeout(this.mirrorTimer);clearTimeout(this.persistTimer);
+    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);clearTimeout(this.mirrorTimer);clearTimeout(this.persistTimer);clearTimeout(this.commitTimer);this.pendingSave=null;
     try{await this.api('/account/delete','POST',{timeline:this.boot.timeline,confirmation:'DELETE'});}catch(e){this.closing=false;throw e;}
     this.events?.close();
     await this.serial;
