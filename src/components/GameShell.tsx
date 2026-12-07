@@ -168,6 +168,13 @@ export function GameShell() {
                 <span id="skipAnimLabel">跳过动画</span>
                 <i className="skip-track" aria-hidden="true" />
               </button>
+              <button
+                type="button"
+                className="cold-pill"
+                id="coldStreakPill"
+                hidden
+                aria-label="当前连开 N 状态与破冰概率说明"
+              />
             </div>
           </section>
 
@@ -198,6 +205,7 @@ export function GameShell() {
               </div>
             </div>
             <p className="past-line" id="pastLine" hidden />
+            <div className="result-notice" id="resultNotice" hidden role="status" aria-live="polite" />
             <div className="card-stage" id="cardStage">
               <div className="pool" aria-hidden="true"><i /><i /><i /></div>
               <div className="aura" aria-hidden="true" />

@@ -42,6 +42,9 @@ import {
   makeSearchField as makeSearchFieldCore, boundedDamerau, sharedCharsAtLeast,
   fuzzySubseqScore, scoreFieldToken, matchBinderEntry,
 } from '../core/binder-search';
+import {
+  coldStreakWeights, coldStreakInfo, pickWeightedKind,
+} from '../core/luck-momentum';
 
 let booted = false;
 let activeHooks = {};
@@ -6069,19 +6072,26 @@ function drawDramaticPack(state,seenWishes,weights=BASE_CARD_WEIGHTS,recentNames
   if(named&&tier===4){queue.splice(queue.indexOf(personKey(named)),1);return {person:named,queue};}
   const seen=new Set(seenWishes.slice(-RECENT_WISH_LIMIT));
   const preferred=minimum||(Math.random()<.48?2:0);
+  const gapFill=!!trophyAcc&&trophyAcc.len>=1000&&(trophyAcc.places.size>=40||trophyAcc.roles.size>=80||trophyAcc.talents.size>=130);
+  const fillsGap=p=>!!trophyAcc&&((p.place&&!trophyAcc.places.has(p.place))||(p.role&&!trophyAcc.roles.has(p.role))||(Array.isArray(p.tags)&&p.tags.some(t=>!trophyAcc.talents.has(t.i))));
+  let gapFallback=null,gapChecked=0;
   // candidates from another birthplace are rejected cheaply, so a small region gets many more of them
   for(let i=0,tried=0;i<8000&&tried<480;i++){
     const person=drawTierCandidate(tier,group,owned);
     if(person)tried++;
     if(!person||person.tier!==tier||recentNames.has(person.name)||owned.has(personKey(person)))continue;
+    let chosen=person;
     if(dramaScore(person)<preferred){
       if(preferred<6||person.life===null)continue;
       const late=snapshot(person,person.maxAge);
       if(late.tier!==tier||dramaScore(late)<preferred)continue;
-      return {person:availableWish(late,seen),queue};
+      chosen=late;
     }
-    return {person:availableWish(person,seen),queue};
+    if(!gapFill||fillsGap(chosen))return {person:availableWish(chosen,seen),queue};
+    if(!gapFallback)gapFallback=chosen;
+    if(++gapChecked>=3)return {person:availableWish(gapFallback,seen),queue};
   }
+  if(gapFallback)return {person:availableWish(gapFallback,seen),queue};
   const fresh=list=>list.filter(key=>!owned.has(key));
   let reserve=fresh(REGIONAL_RESERVES[tier][group][reserveLevel(preferred)]);
   if(!reserve.length)reserve=REGIONAL_RESERVES[tier][group].map(fresh).find(list=>list.length)??[];
@@ -6259,7 +6269,7 @@ function load(){
     const trophy=rt&&typeof rt==='object'?{seen:cmap(rt.seen,20),n:rt.n&&typeof rt.n==='object'?cmap(rt.n,1e9):null,legacy:rt.n?undefined:{market:cnt(rt.market),gifts:cnt(rt.gifts),ads:cnt(rt.ads),streak:cnt(rt.streak)},kinds:Array.isArray(rt.kinds)?rt.kinds.filter(k=>typeof k==='string'&&!!PACK_KINDS[k]).slice(0,200):[],day:typeof rt.day==='string'?rt.day.slice(0,12):''}:null;
     const level=raw.level&&Number.isSafeInteger(raw.level.lv)&&raw.level.lv>=1&&Number.isInteger(raw.level.charge)&&raw.level.charge>=0&&raw.level.charge<10?{lv:raw.level.lv,charge:raw.level.charge,tints:Array.isArray(raw.level.tints)?raw.level.tints.slice(0,raw.level.charge).map(t=>Math.max(0,Math.min(4,t|0))):[]}:{lv:1,charge:0,tints:[]};
     const freeUsed=Array.isArray(raw.freeUsed)?raw.freeUsed.filter(k=>typeof k==='string'&&k.length<20).slice(0,20):[];
-    const giftDay=raw.giftDay&&typeof raw.giftDay.day==='string'&&Number.isInteger(raw.giftDay.count)?{day:raw.giftDay.day.slice(0,12),count:Math.max(0,raw.giftDay.count)}:null;
+    const giftDay=raw.giftDay&&typeof raw.giftDay.day==='string'&&Number.isInteger(raw.giftDay.count)?{day:raw.giftDay.day.slice(0,12),count:Math.max(0,raw.giftDay.count),...(typeof raw.giftDay.letter==='string'&&raw.giftDay.letter?{letter:raw.giftDay.letter.slice(0,12)}:{})}:null;
     const pastLives=Object.fromEntries(Object.entries(raw.pastLives??{}).filter(([key,name])=>present.has(key)&&typeof name==='string').map(([key,name])=>[key,name.slice(0,20)]));
     const nameOverrides=Object.fromEntries(Object.entries(raw.nameOverrides??{}).filter(([key,name])=>present.has(key)&&typeof name==='string').map(([key,name])=>[key,name.slice(0,20)]));
     const gifted=Array.isArray(raw.gifted)?raw.gifted.filter(key=>present.has(key)):[];
@@ -6471,8 +6481,8 @@ const I18N_PATS=[
   ['g_babies',/^收集 ([\d,]+) 个不满 1 岁的人$/],['g_talents',/^收集 ([\d,]+) 种不同的天赋$/],['g_gifted',/^拥有 ([\d,]+) 张带 3 个以上天赋的卡$/],['g_genius',/^拥有 ([\d,]+) 个 SSR 以上的天赋$/],
   ['g_peak',/^拥有 ([\d,]+) 张单项属性达到 SSR 的卡$/],['g_hex',/^拥有 ([\d,]+) 张六项属性都不低于 60 的卡$/],['g_attr',/^拥有 ([\d,]+) 张(.+)达到 R 的卡$/],
   ['g_kinds',/^开过 ([\d,]+) 种卡包$/],['g_ten',/^开启 ([\d,]+) 个 10 张的卡包$/],['g_gold',/^开启 ([\d,]+) 个黄金包$/],['g_blue',/^开启 ([\d,]+) 个稀有类卡包$/],
-  ['g_twin',/^([\d,]+) 次在一包里开出 2 张以上 SR$/],['g_hot',/^连续 ([\d,]+) 包都开出 R 以上$/],['g_dry',/^连续 ([\d,]+) 包只开出 N$/],['g_night',/^在凌晨 0–5 点开启 ([\d,]+) 包$/],
-  ['g_dawn',/^在清晨 5–8 点开启 ([\d,]+) 包$/],['g_streak',/^连续 ([\d,]+) 天开包$/],['g_market',/^在市场领取 ([\d,]+) 包$/],['g_refresh',/^刷新货架 ([\d,]+) 次$/],
+  ['g_twin',/^([\d,]+) 次在一包里开出 2 张以上 SR$/],['g_hot',/^连续 ([\d,]+) 包都开出 R 以上$/],['g_dry',/^连续 ([\d,]+) 包只开出 N$/],['g_night',/^在 23:00–05:00 开启 ([\d,]+) 包$/],
+  ['g_dawn',/^在 05:00–09:00 开启 ([\d,]+) 包$/],['g_streak',/^连续 ([\d,]+) 天开包$/],['g_market',/^在市场领取 ([\d,]+) 包$/],['g_refresh',/^刷新货架 ([\d,]+) 次$/],
   ['g_past',/^回忆起 ([\d,]+) 个前世$/],['g_namesake',/^找到 ([\d,]+) 个同名的人$/],['g_fav',/^收藏 ([\d,]+) 张卡$/],['g_shares',/^分享 ([\d,]+) 次卡片$/],['g_gifts',/^领取 ([\d,]+) 份礼物$/],
   ['g_total',/^获得 ([\d,]+) 个奖杯$/],
   ['expGain',/^(.+) exp\+([\d,]+)$/],['pastOf',/^(.+)的前世是：$/],
@@ -6682,7 +6692,7 @@ I18N.en={ready:true,words:{
   g_century:'$1 people who lived past 100',g_babies:'$1 people under 1 year old',g_talents:'$1 different talents',g_gifted:'$1 cards with 3+ talents',g_genius:'$1 talents of SSR or above',
   g_peak:'$1 cards with an SSR attribute',g_hex:'$1 cards with all six attributes 60+',g_attr:'$1 cards with $2 at R',g_kinds:'Open $1 kinds of packs',g_ten:'Open $1 ten-card packs',
   g_gold:'Open $1 Gold Packs',g_blue:'Open $1 rare-type packs',g_twin:'2+ SR in one pack, $1 times',g_hot:'R or better in $1 packs in a row',g_dry:'Only N in $1 packs in a row',
-  g_night:'Open $1 packs between 0 and 5 am',g_dawn:'Open $1 packs between 5 and 8 am',g_streak:'Open packs $1 days in a row',g_market:'Claim $1 packs at the Market',g_refresh:'Refresh the shelf $1 times',
+  g_night:'Open $1 packs between 23:00 and 05:00',g_dawn:'Open $1 packs between 05:00 and 09:00',g_streak:'Open packs $1 days in a row',g_market:'Claim $1 packs at the Market',g_refresh:'Refresh the shelf $1 times',
   g_past:'Recall $1 past lives',g_namesake:'Find $1 namesakes',g_fav:'Favorite $1 cards',g_shares:'Share $1 cards',g_gifts:'Claim $1 gifts',g_total:'Earn $1 trophies',expGain:'$1 exp+$2',pastOf:'$1 in a past life:',
 }};
 
@@ -7370,6 +7380,8 @@ function counters(){
   byId('homeCount').innerHTML=count+suffix;
   {const fresh=!save.draws&&!save.keys.length,body=document.body.classList; // a new player's home fills in two seconds after the first pack opens
     if(fresh)body.add('fresh');else if(body.contains('fresh')&&!freshTimer)freshTimer=setTimeout(()=>body.remove('fresh'),2000);}
+  try{renderColdStreakPill();}catch{}
+  try{const gb=byId('giftButton');if(gb)gb.classList.toggle('has-letter',save.draws>0&&save.giftDay?.letter!==dayKey());}catch{}
 }
 function updateFavoriteButton(button,active){
   const label=active?'取消收藏':'收藏档案';
@@ -7466,9 +7478,30 @@ function nameOf(p){
   if(LANG==='ja'&&p.historical&&/^(CN|JP|KR|KP|TW|HK|MO)$/.test(p.historical.country))return toHant(p.name);
   return !LANG.startsWith('zh')&&p.historical?historicalById.get(p.id)?.[16]??p.name:p.name;
 }
+function detectGapDiscovery(p){
+  if(!trophyAcc||trophyAcc.len<1000||!p||p.isGroup)return null;
+  if(p.place&&!trophyAcc.places.has(p.place))return {kindZh:'出生地',kindEn:'birthplace',label:p.place};
+  if(p.role&&!trophyAcc.roles.has(p.role))return {kindZh:'职业',kindEn:'occupation',label:p.role};
+  if(Array.isArray(p.tags)){
+    const freshTag=p.tags.find(t=>!trophyAcc.talents.has(t.i));
+    if(freshTag){
+      const name=ABILITIES[freshTag.i]?.name||'';
+      if(name)return {kindZh:'天赋',kindEn:'talent',label:name};
+    }
+  }
+  return null;
+}
+function setResultNotice(notice){
+  const el=byId('resultNotice');if(!el)return;
+  if(!notice||!notice.text){el.hidden=true;el.className='result-notice';el.innerHTML='';return;}
+  el.hidden=false;
+  el.className='result-notice'+(notice.tone?' '+notice.tone:'');
+  el.innerHTML=`<i class="rn-dot" aria-hidden="true"></i><span data-no-i18n>${safe(notice.text)}</span>`;
+}
 function renderPerson(p,source,animate=false,opts={}){
   viewed=p;resultSource=source;
   {const owner=save.pastLives?.[personKey(p)],line=byId('pastLine');line.hidden=!owner;line.textContent=owner?owner+'的前世是：':'';}
+  setResultNotice(opts?.notice??null);
   endCeremony();
   const quick=Boolean(opts.quick);
   const reveal=animate&&!quick&&!motion.matches;
@@ -7684,7 +7717,8 @@ function drawFromPack(key,state=save.drama,lv=save.level.lv){
   const kind=packKind(key);
   if(kind.group)return {person:drawGroupPackPerson(),queue:state.queue.slice()};
   if(kind.famous)return {person:drawFamousPack(kind),queue:state.queue.slice()};
-  const baseWeights=pityWeights(kind.weights),weights=urPityWeights(baseWeights,lv);
+  const streakWeights=kind.weights===BASE_CARD_WEIGHTS?coldStreakWeights(kind.weights,lv,save.trophy?.n?.dry??0):kind.weights;
+  const baseWeights=pityWeights(streakWeights),weights=urPityWeights(baseWeights,lv);
   const keepUR=weights!==baseWeights;
   if(kind.filter)return {person:availableWish(drawFiltered(kind,weights,lv,keepUR),new Set(save.wishHistory)),queue:state.queue.slice()};
   const recentNames=new Set(save.keys.slice(-99).map(item=>{
@@ -8071,6 +8105,9 @@ function finishPack(){
   };
   if(save.pending?.name&&packKey.split(':')[0]==='past'){(save.pastLives??={})[personKey(person)]=save.pending.name;pastName='';}
   if(save.pending?.name&&packKey.split(':')[0]==='namesake'){(save.nameOverrides??={})[personKey(person)]=save.pending.name;person={...person,name:save.pending.name};pastName='';}
+  const prevDry=save.trophy?.n?.dry??0;
+  const packDef=packKind(packKey);
+  const gapDisc=detectGapDiscovery(person);
   save.draws++;trophyDay();
   collect(person,save.pending?.queue??save.drama.queue);
   if(rest)for(const card of rest){const who=applyWish(pendingPerson(card,card.key),card.wishId);collect(who,card.queue);revealQueue.push(who);}
@@ -8078,20 +8115,32 @@ function finishPack(){
   revealTotal=total;
   if(save.packs[packKey]){save.packs[packKey]--;if(!save.packs[packKey]){delete save.packs[packKey];save.currentPack=ownedPacks()[0]??'base:1';}}
   save.pending=null;
+  const best=Math.max(person.tier,...revealQueue.map(who=>who.tier));
   {const people=[person,...revealQueue];trophyOnPack(packKey,people);pityAfterPack(people);addCharge(people.map(p=>p.tier));}
+  let resultNotice=null;
+  const isBreakout=packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous&&prevDry>=3&&best>=1;
+  if(isBreakout){
+    const tierKey=RARITIES[best].key;
+    const baseText=best>=2
+      ?D(`连开 ${prevDry} 包 N 后破冰！高稀有加成生效，开出 ${tierKey}`,`Broke ${prevDry}× N streak — rare surge hit ${tierKey}`)
+      :D(`连开 ${prevDry} 包 N 后终于转运，破冰开出 R`,`Broke ${prevDry}× N streak with an R pull`);
+    const extraGap=gapDisc?D(` · 首次收录${gapDisc.kindZh}「${gapDisc.label}」`,` · New ${gapDisc.kindEn}: ${localizedText(gapDisc.label)}`):'';
+    resultNotice={tone:best>=3?'high':'breakout',text:baseText+extraGap};
+  }else if(gapDisc){
+    resultNotice={tone:'gapfill',text:D(`图鉴补缺 · 首次收录${gapDisc.kindZh}「${gapDisc.label}」`,`Gap filled · First ${gapDisc.kindEn}: ${localizedText(gapDisc.label)}`)};
+  }
   storeSave();counters();
   if(skipAnimOn()){
     pending=null;
     opening=false;
     pouch.removeAttribute('aria-busy');
     try{setTear(0);}catch(e){console.warn('Pack reset interrupted',e);}
-    try{renderPerson(person,'home',false,{quick:true});}catch(e){console.warn('Card presentation interrupted',e);recoverPackInput();}
+    try{renderPerson(person,'home',false,{quick:true,notice:resultNotice});}catch(e){console.warn('Card presentation interrupted',e);recoverPackInput();}
     return;
   }
   const rect=pouch.getBoundingClientRect();
   stage.classList.add('opening');
   pack3d.flyStart=performance.now();wakePack();
-  const best=Math.max(person.tier,...revealQueue.map(who=>who.tier));
   window.setTimeout(()=>{
     stage.classList.remove('opening');
     pack3d.flyStart=0;
@@ -8099,7 +8148,7 @@ function finishPack(){
     opening=false;
     pouch.removeAttribute('aria-busy');
     try{setTear(0);}catch(e){console.warn('Pack reset interrupted',e);}
-    try{renderPerson(person,'home',true);}catch(e){console.warn('Card presentation interrupted',e);recoverPackInput();}
+    try{renderPerson(person,'home',true,{notice:resultNotice});}catch(e){console.warn('Card presentation interrupted',e);recoverPackInput();}
   },motion.matches?45:470);
   try{burstFx(rect,best);sfx('burst',best);}catch(e){console.warn('Pack burst interrupted',e);}
 }
@@ -8790,11 +8839,21 @@ const shelfOf=key=>packKind(key).shelf??'normal';
 
 function rollShelf(){
   const offers=[],used=new Set();
-  for(let i=0;i<6;i++){
-    const cat=weighted(SHELF_WEIGHTS,Math.random);
+  const ctx={
+    openedKinds:new Set(save.trophy?.kinds??[]),
+    tenCount:save.trophy?.n?.ten??0,
+    pastCount:Object.keys(save.pastLives??{}).length,
+    namesakeCount:Object.keys(save.nameOverrides??{}).length,
+  };
+  const cats=[];
+  for(let i=0;i<6;i++)cats.push(weighted(SHELF_WEIGHTS,Math.random));
+  if(!cats.some(c=>c==='purple'||c==='gold')){
+    cats[Math.floor(Math.random()*6)]=Math.random()<.75?'purple':'gold';
+  }
+  for(const cat of cats){
     const pool=shelfKinds(cat),unused=pool.filter(k=>!used.has(k));
     // Reuse a kind once this tier has run out of distinct packs.
-    const kind=pick(unused.length?unused:pool,Math.random);
+    const kind=pickWeightedKind(unused.length?unused:pool,cat,ctx,Math.random);
     used.add(kind);
     offers.push(kind+':'+(cat==='normal'?(Math.random()<.5?3:5):cat==='blue'?3:kind==='mega'?10:1));
   }
@@ -8849,7 +8908,7 @@ function renderBaseOffer(){
 let marketRenderSig='';
 function renderMarket(state=marketState(),force=true){
   const gold=goldTaken(state),grp=groupTaken(state),meme=memeTaken(state),gCount=groupCardCount(),mCount=MEME_IDS.size,free=byId('marketFree'),grid=byId('marketGrid');
-  const sig=`${LANG}|${state.slot}|${state.offers.join(',')}|c:${state.claimed.join(',')}|g:${gold?1:0}:${goldNeed(state)}|gr:${grp?1:0}:${groupNeed(state)}:${gCount}|m:${meme?1:0}:${memeNeed(state)}|a:${isGroupAdmin()?1:0}`;
+  const sig=`${LANG}|${state.slot}|${state.offers.join(',')}|c:${state.claimed.join(',')}|k:${(save.trophy?.kinds??[]).length}|g:${gold?1:0}:${goldNeed(state)}|gr:${grp?1:0}:${groupNeed(state)}:${gCount}|m:${meme?1:0}:${memeNeed(state)}|a:${isGroupAdmin()?1:0}`;
   if(!force&&sig===marketRenderSig&&grid.children.length===6&&free.children.length===3){
     tickMarket();updateMarketDot();return;
   }
@@ -8863,10 +8922,12 @@ function renderMarket(state=marketState(),force=true){
   if(freeCanvases[2])mountMiniPack(freeCanvases[2],MARKET_MEME_FREE,1.2,-.04);
   renderBaseOffer();
   grid.dataset.slot=state.slot;
+  const openedKinds=new Set(save.trophy?.kinds??[]);
   grid.innerHTML=state.offers.map((key,i)=>{
-    const taken=state.claimed.includes(i),kind=packKind(key);
+    const taken=state.claimed.includes(i),kind=packKind(key),kindName=String(key).split(':')[0];
     const poolTag=kind.group?`<span class="offer-pool-tag">包内 ${gCount} 张</span>`:kind.curated?`<span class="offer-pool-tag">包内 ${mCount} 张</span>`:'';
-    return `<div class="offer shelf-${shelfOf(key)}${kind.famous?' famous-offer':''}${kind.group?' group-offer':''}${kind.curated?' meme-offer':''}${taken?' taken':''}" style="--i:${i}"><div class="offer-pack"><canvas data-mini="${key}" aria-hidden="true"></canvas></div><div class="offer-name">${kind.name}</div>${poolTag}<button type="button" class="claim" data-claim="${i}" ${taken?'disabled':''}>${taken?'已领取':'领取'}</button></div>`;
+    const newTag=!taken&&!openedKinds.has(kindName)?`<span class="offer-new-tag" data-no-i18n>${safe(D('未开过','New'))}</span>`:'';
+    return `<div class="offer shelf-${shelfOf(key)}${kind.famous?' famous-offer':''}${kind.group?' group-offer':''}${kind.curated?' meme-offer':''}${taken?' taken':''}" style="--i:${i}">${newTag}<div class="offer-pack"><canvas data-mini="${key}" aria-hidden="true"></canvas></div><div class="offer-name">${kind.name}</div>${poolTag}<button type="button" class="claim" data-claim="${i}" ${taken?'disabled':''}>${taken?'已领取':'领取'}</button></div>`;
   }).join('');
   grid.querySelectorAll('[data-mini]').forEach((c,i)=>mountMiniPack(c,c.dataset.mini,i*1.3,i%2?.06:-.06));
   tickMarket();
@@ -9022,7 +9083,7 @@ function setSkipAnim(on){
   syncSkipAnimUI();
   if(save.skipAnim&&ceremonyActive)skipSingleCeremony();
 }
-let multiCards=[],multiNewSet=new Set(),multiPacks=0,multiKey='',multiRevealing=false,multiTimers=[],multiCanvasRaf=0,multiCeremonyActive=false;
+let multiCards=[],multiNewSet=new Set(),multiPacks=0,multiKey='',multiBreakout=null,multiGapCount=0,multiRevealing=false,multiTimers=[],multiCanvasRaf=0,multiCeremonyActive=false;
 const PACK_MINI_SVG='<svg class="pile-ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 2.5h11l-.7 1.8.7 10.2a1.2 1.2 0 0 1-1.2 1.3H4.7a1.2 1.2 0 0 1-1.2-1.3l.7-10.2-.7-1.8Z" fill="currentColor" opacity=".18"/><path d="M4.2 3.2h9.6v11.6a1 1 0 0 1-1 1H5.2a1 1 0 0 1-1-1V3.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.2 5.6h9.6M9 7.8l.9 1.9 1.9.9-1.9.9L9 13.4l-.9-1.9-1.9-.9 1.9-.9Z" stroke="currentColor" stroke-width="1.2" fill="currentColor" stroke-linejoin="round"/></svg>';
 let lastPileTotal=null;
 function renderPile(){
@@ -9155,6 +9216,20 @@ function D(zh,en){return LANG==='en'?en:localizedText(zh);}
 
 function drawStock(){return Math.min(10,save.packs[save.currentPack]??0);}
 function drawNamePack(){return !!namePackKind();}
+function renderColdStreakPill(){
+  const pill=byId('coldStreakPill');if(!pill)return;
+  const kind=packKind(save.currentPack);
+  const eligible=save.draws>0&&kind.weights===BASE_CARD_WEIGHTS&&!kind.group&&!kind.famous;
+  const info=eligible?coldStreakInfo(save.trophy?.n?.dry??0,save.level.lv):null;
+  if(!info){pill.hidden=true;pill.className='cold-pill';return;}
+  pill.hidden=false;
+  pill.className=`cold-pill ${info.stage}`;
+  const label=info.breakoutPct>0
+    ?D(`连N ×${info.count} · 破冰 +${info.breakoutPct}%`,`${info.count}× N · Surge +${info.breakoutPct}%`)
+    :D(`连N ×${info.count} · 蓄力中`,`${info.count}× N · Building`);
+  pill.innerHTML=`<i class="cold-dot" aria-hidden="true"></i><span data-no-i18n>${safe(label)}</span>`;
+  pill.setAttribute('aria-label',D(`已连续开出 ${info.count} 包 N，查看手气破冰概率`,`${info.count} N-only packs in a row. View drop rates`));
+}
 function updateDrawRow(){
   const row=byId('drawRow');if(!row)return;
   const owned=save.packs[save.currentPack]??0,count=drawStock(),per=packCards(save.currentPack),locked=drawNamePack();
@@ -9162,6 +9237,7 @@ function updateDrawRow(){
   byId('multiSwitch').setAttribute('aria-checked',String(on));
   byId('multiSwitchText').textContent=D('连抽','Multi');
   syncSkipAnimUI();
+  renderColdStreakPill();
   row.classList.toggle('off',!on);
   if(!on)return;
   single.disabled=!owned;
@@ -9306,16 +9382,28 @@ function drawMany(){
   if(count<2||!hasPack())return;
   stopMultiCeremony();
   const per=packCards(packKey),pity=packPityProgress(),cards=[],newSet=new Set();
+  const packDef=packKind(packKey),canBreakout=packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous;
+  let bestBreakout=null,gapHits=0;
   for(let p=0;p<count;p++){
+    const prevDry=save.trophy?.n?.dry??0;
     const people=[];
     for(let n=0;n<per;n++){
       const next=drawFromPack(packKey,save.drama,pity.lv);
       const who=availableWish(next.person,new Set(save.wishHistory));
       const k=personKey(who);
-      if(!ownedKeysSet.has(k))newSet.add(k);
+      if(!ownedKeysSet.has(k)){
+        newSet.add(k);
+        if(detectGapDiscovery(who))gapHits++;
+      }
       collectCard(who,next.queue);
       advancePackPity(pity,who.tier);
       people.push(who);
+    }
+    const packBest=Math.max(...people.map(x=>x.tier));
+    if(canBreakout&&prevDry>=3&&packBest>=1){
+      if(!bestBreakout||packBest>bestBreakout.tier||(packBest===bestBreakout.tier&&prevDry>bestBreakout.dry)){
+        bestBreakout={dry:prevDry,tier:packBest};
+      }
     }
     trophyOnPack(packKey,people);
     pityAfterPack(people);
@@ -9324,8 +9412,9 @@ function drawMany(){
   }
   save.packs[packKey]-=count;
   if(!save.packs[packKey]){delete save.packs[packKey];save.currentPack=ownedPacks()[0]??'base:1';}
+  if(save.pending?.pack===packKey){pending=null;save.pending=null;}
   addCharge(cards.map(p=>p.tier));
-  multiCards=cards;multiNewSet=newSet;multiPacks=count;multiKey=packKey;
+  multiCards=cards;multiNewSet=newSet;multiPacks=count;multiKey=packKey;multiBreakout=bestBreakout;multiGapCount=gapHits;
   storeSave();syncCurrentPack();counters();
   showMulti(true);
 }
@@ -9341,6 +9430,15 @@ function renderMulti(animate=false){
   byId('multiSkipLabel').textContent=D('全部揭晓','Reveal all');
   const chips=counts.map((n,t)=>n?`<span class="multi-chip ${RARITIES[t].key}">${RARITIES[t].key} ×${n}</span>`:'').reverse();
   if(multiNewSet.size)chips.push(`<span class="multi-chip new-chip">NEW ×${multiNewSet.size}</span>`);
+  if(multiBreakout){
+    const bLabel=multiBreakout.tier>=2
+      ?D(`连N ×${multiBreakout.dry} 破冰 · ${RARITIES[multiBreakout.tier].key}`,`${multiBreakout.dry}× N Breakout · ${RARITIES[multiBreakout.tier].key}`)
+      :D(`连N ×${multiBreakout.dry} 破冰转运`,`${multiBreakout.dry}× N Breakout`);
+    chips.push(`<span class="multi-chip breakout-chip" data-no-i18n>${safe(bLabel)}</span>`);
+  }
+  if(multiGapCount>0){
+    chips.push(`<span class="multi-chip gap-chip" data-no-i18n>${safe(D(`补缺新条目 ×${multiGapCount}`,`Gaps filled ×${multiGapCount}`))}</span>`);
+  }
   summary.innerHTML=chips.join('');
   const markedNew=new Set();
   list.innerHTML=order.map(({p,index},i)=>{
@@ -9632,11 +9730,40 @@ registerI18nPatch(()=>{for(const [locale,[quota,limit]] of Object.entries({
   I18N[locale].pats.giftQuota=quota;
   I18N[locale].words['今日礼物已领完']=limit;
 }});
-const giftToday=()=>{const day=dayKey();if(save.giftDay?.day!==day)save.giftDay={day,count:0};return save.giftDay;};
+const giftToday=()=>{const day=dayKey();if(save.giftDay?.day!==day)save.giftDay={day,count:0,letter:''};return save.giftDay;};
 let giftPending=null;
 function openGift(){
   giftPending=null;
-  openDialog('礼物',`<p class="gift-lead">领取其他人分享给你的卡！</p><textarea class="gift-input" id="giftInput" rows="2" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="粘贴代码"></textarea><div class="share-actions"><button type="button" class="claim" data-gift="photo">从相册导入</button><button type="button" class="claim" data-gift="claim">领取</button></div><p class="gift-message" id="giftMessage" role="status"></p><input type="file" id="giftFile" accept="image/*" hidden>`);
+  const today=giftToday(),letterUsed=today.letter===today.day;
+  const letterCard=`<div class="gift-letter-card${letterUsed?' claimed':''}" data-no-i18n><div class="gift-letter-copy"><div class="gift-letter-head"><span class="gift-letter-badge">${safe(D('每日免费','Daily Free'))}</span><strong>${safe(D('今日来信','Daily Letter'))}</strong></div><p class="gift-letter-desc">${safe(letterUsed?D('今日的陌生人来信已拆阅，明天再来吧。','You opened today’s letter. Come back tomorrow.'):D('每天可免费拆开 1 封陌生人来信，获得 1 张未拥有档案并计入礼物奖杯。','Open 1 free stranger letter daily for an unowned card that counts toward Gifts.'))}</p></div><button type="button" class="claim gift-letter-btn" data-gift="letter"${letterUsed?' disabled':''}>${safe(letterUsed?D('今日已拆','Opened Today'):D('拆开今日来信','Open Daily Letter'))}</button></div><div class="gift-divider" data-no-i18n><span>${safe(D('好友分享码','Friend’s Gift Code'))}</span></div>`;
+  openDialog('礼物',`${letterCard}<p class="gift-lead">领取其他人分享给你的卡！</p><textarea class="gift-input" id="giftInput" rows="2" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="粘贴代码"></textarea><div class="share-actions"><button type="button" class="claim" data-gift="photo">从相册导入</button><button type="button" class="claim" data-gift="claim">领取</button></div><p class="gift-message" id="giftMessage" role="status"></p><input type="file" id="giftFile" accept="image/*" hidden>`);
+}
+function claimDailyLetter(button){
+  if(button.disabled)return;
+  const today=giftToday();
+  if(today.letter===today.day){button.disabled=true;return;}
+  button.disabled=true;
+  let picked=null;
+  for(let i=0;i<12;i++){
+    const got=drawDramaticPack(save.drama,save.wishHistory,[55,34,9,2,0],new Set(),ownedKeysSet,null,false);
+    const who=availableWish(got.person,new Set(save.wishHistory));
+    if(!ownedKeysSet.has(personKey(who))){picked=who;break;}
+  }
+  if(!picked){
+    const got=drawFromPack('base:1');
+    picked=availableWish(got.person,new Set(save.wishHistory));
+  }
+  const key=personKey(picked);
+  const base=loadPerson(key);
+  recordOwnedKey(key,base.tier);
+  if(picked.wishId&&picked.wishId!==base.wishId)save.cardWishes[key]=picked.wishId;
+  (save.gifted??=[]).push(key);
+  today.count++;today.letter=today.day;
+  save.trophy.n.gifts=(save.trophy.n.gifts??0)+1;
+  addCharge([picked.tier]);
+  storeSave();counters();checkTrophies(false,'gifts');
+  dialog.close();
+  revealQueue=[];renderPerson(loadCollectedPerson(key),'gift',true,{notice:{tone:'letter',text:D('今日来信 · 获赠未拥有档案（已计入礼物）','Daily Letter · New unowned card (+1 Gift)')}});
 }
 function redeemGift(text){
   const say=t=>{byId('giftMessage').textContent=t;};
@@ -9677,6 +9804,7 @@ dialog.addEventListener('click',event=>{
     byId('giftFile').click();
   }
   if(gift?.dataset.gift==='confirm')confirmGift(gift);
+  if(gift?.dataset.gift==='letter')claimDailyLetter(gift);
 });
 dialog.addEventListener('change',event=>{
   if(event.target.id!=='giftFile')return;
@@ -9974,10 +10102,16 @@ levelDialog.addEventListener('click',event=>{
 });
 function showOdds(){
   const weights=levelWeights(save.level.lv);
+  const info=coldStreakInfo(save.trophy?.n?.dry??0,save.level.lv);
+  const momentumLive=info
+    ?`<div class="odds-momentum-live ${info.stage}"><strong>${safe(D(`当前连开 ${info.count} 包 N`,`Current streak: ${info.count}× N`))}</strong><span>${safe(info.breakoutPct>0?D(`破冰高稀有占比 +${info.breakoutPct}%`,`Breakout rare share +${info.breakoutPct}%`):D('蓄力中','Building'))}</span></div>`
+    :'';
+  const momentumHtml=`<div class="odds-momentum-box" data-no-i18n>${momentumLive}<p class="odds-momentum-desc">${safe(D('连开 N 时，基础包会自动保持 Lv.1 的连白节奏，并持续累计破冰加成；下次开出 R 以上时，SR/SSR/UR 的占比会相应提高。','During an N-only streak, standard packs keep Lv.1 streak pacing while building a breakout bonus that raises SR/SSR/UR share on your next R+ pull.'))}</p></div>`;
   sfx('nav');
-  openDialog('抽卡几率',`<p class="odds-sub">升级后提升</p><div class="odds">${RARITIES.map((r,i)=>`<div class="odds-row"><span class="rarity ${r.key}">${r.key}</span><b>${oddsPct(weights,i)}</b></div>`).join('')}</div><p class="odds-note">注意：清理浏览器记录可能会导致游戏进度丢失！</p>`);
+  openDialog('抽卡几率',`<p class="odds-sub">升级后提升</p><div class="odds">${RARITIES.map((r,i)=>`<div class="odds-row"><span class="rarity ${r.key}">${r.key}</span><b>${oddsPct(weights,i)}</b></div>`).join('')}</div>${momentumHtml}<p class="odds-note">注意：清理浏览器记录可能会导致游戏进度丢失！</p>`);
 }
 byId('levelInfo').addEventListener('click',showOdds);
+byId('coldStreakPill')?.addEventListener('click',showOdds);
 renderLevel();
 
 /* ---------- level chest: one per level, each holds one random pack ---------- */
@@ -10179,8 +10313,8 @@ const TROPHY_TRACKS=[
   {id:'twin',name:'双喜',goal:n=>`${n} 次在一包里开出 2 张以上 SR`,steps:[[1,TB],[5,TP],[15,TO],[24,TX]],value:s=>tn('twin')},
   {id:'hot',name:'欧气',goal:n=>`连续 ${n} 包都开出 R 以上`,steps:[[3,TW],[5,TB],[7,TP],[9,TO],[10,TX]],value:s=>tn('hotMax')},
   {id:'dry',name:'非酋',goal:n=>`连续 ${n} 包只开出 N`,steps:[[8,TB],[12,TP],[15,TO],[16,TX]],value:s=>tn('dryMax')},
-  {id:'night',name:'夜猫子',goal:n=>`在凌晨 0–5 点开启 ${n} 包`,steps:[[1,TB],[20,TP],[60,TO],[90,TX]],value:s=>tn('night')},
-  {id:'dawn',name:'早起',goal:n=>`在清晨 5–8 点开启 ${n} 包`,steps:[[1,TB],[20,TP],[60,TO],[90,TX]],value:s=>tn('dawn')},
+  {id:'night',name:'夜猫子',goal:n=>`在 23:00–05:00 开启 ${n} 包`,steps:[[1,TB],[10,TP],[25,TO],[40,TX]],value:s=>tn('night')},
+  {id:'dawn',name:'早起',goal:n=>`在 05:00–09:00 开启 ${n} 包`,steps:[[1,TB],[10,TP],[25,TO],[40,TX]],value:s=>tn('dawn')},
   {id:'streak',name:'常来',goal:n=>`连续 ${n} 天开包`,steps:[[2,TW],[4,TB],[7,TP],[14,TO],[20,TX]],value:s=>tn('streak')},
   {id:'market',name:'常客',goal:n=>`在市场领取 ${n} 包`,steps:[[10,TW],[40,TB],[100,TP],[250,TO],[300,TX]],value:s=>tn('market')},
   {id:'refresh',retired:true,name:'挑剔',goal:n=>`刷新货架 ${n} 次`,steps:[[5,TW],[20,TB],[60,TP],[150,TO],[180,TX]],value:s=>tn('refresh')},
@@ -10196,7 +10330,7 @@ const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.st
 const trophyMemo=new Map();
 const DERIVED_CACHE_KEY='100bcards-derived-v1:'+STORE;
 const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads']);
-let trophyAcc=null,trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
+var trophyAcc=null;let trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
 function derivedGroupSig(){return cloudMode?'cloud:'+appliedPoolSig:groupRosterSig(activeGroupRoster());}
 function resetTrophyAcc(){
   trophyAcc=null;derivedCachedLen=0;
@@ -10416,7 +10550,7 @@ function trophyOnPack(packKey,people){ // counted at the tear; banners wait for 
   if(packCards(packKey)===10)add('ten');if(kind.shelf==='gold')add('gold');if(kind.shelf==='blue'||kind.shelf==='purple')add('blue');
   if(people.filter(p=>p.tier>=2).length>=2)add('twin');
   if(people.every(p=>p.tier===0)){add('dry');n.dryMax=Math.max(n.dryMax??0,n.dry);n.hot=0;}else{add('hot');n.hotMax=Math.max(n.hotMax??0,n.hot);n.dry=0;}
-  const h=new Date().getHours();if(h<5)add('night');else if(h<8)add('dawn');
+  const h=new Date().getHours();if(h>=23||h<5)add('night');else if(h>=5&&h<9)add('dawn');
 }
 // ---- the trophy screen ----
 function renderTrophies(states=trophyStates()){

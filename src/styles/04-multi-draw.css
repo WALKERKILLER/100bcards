@@ -65,8 +65,27 @@
 .multi-switch[aria-checked="true"] i{background:linear-gradient(180deg,#c99536,#96621a)}
 .multi-switch[aria-checked="true"] i:after{transform:translateX(10px)}
 
-/* 单抽跳过动画开关（主页与结果栏共用暖纸锻金胶囊） */
-.draw-prefs{display:flex;align-items:center;justify-content:center;width:min(100%,388px);margin:4px auto 0;padding:0 2px}
+/* 单抽跳过动画开关 + 首页手气连白胶囊（弹性换行，绝不截断或重叠） */
+.draw-prefs{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;width:min(100%,388px);margin:5px auto 2px;padding:0 2px}
+.cold-pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;max-width:100%;padding:3px 11px 3px 9px;border:0;border-radius:99px;font:inherit;font-size:11.5px;font-weight:750;letter-spacing:.03em;line-height:1.25;white-space:normal;text-align:center;font-variant-numeric:tabular-nums;
+  color:#5b515f;background:linear-gradient(180deg,#fffdf9d9,#f3ece0d9);
+  box-shadow:inset 0 0 0 1px #221b251c,0 1px 3px #0000000d,inset 0 1px 0 #fff;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .14s var(--ease),background .2s,color .2s,box-shadow .2s}
+.cold-pill[hidden]{display:none}
+.cold-pill:active{transform:scale(.96)}
+.cold-pill:focus-visible{outline:2px solid #c99536;outline-offset:2px}
+.cold-pill .cold-dot{flex:none;width:6px;height:6px;border-radius:50%;background:#7c869c;box-shadow:0 0 0 2px #7c869c26}
+.cold-pill.tense{color:#5a3808;background:linear-gradient(180deg,#fffdf4,#f7ead0);
+  box-shadow:inset 0 0 0 1px #c995367a,0 3px 10px -4px #96621a40,inset 0 1px 0 #fff}
+.cold-pill.tense .cold-dot{background:#c9891a;box-shadow:0 0 0 2px #c9891a30,0 0 6px #e6a93c88}
+.cold-pill.peak{color:#ffefc6;background:linear-gradient(180deg,#3d315a,#231c3a);
+  box-shadow:inset 0 0 0 1px #e6c27a88,0 5px 14px -6px #1a1230a8,inset 0 1px 0 #ffffff24}
+.cold-pill.peak .cold-dot{background:#ffe28a;box-shadow:0 0 0 2px #ffe28a36,0 0 8px #ffd86bcc}
+@media(hover:hover){
+  .cold-pill:hover{color:var(--ink);box-shadow:inset 0 0 0 1px #c9a76a88,0 2px 6px -2px #3a2a1a26,inset 0 1px 0 #fff}
+  .cold-pill.tense:hover{color:#462a04;box-shadow:inset 0 0 0 1.2px #c99536b0,0 4px 12px -4px #96621a55,inset 0 1px 0 #fff}
+  .cold-pill.peak:hover{color:#fff7de;box-shadow:inset 0 0 0 1.2px #f2d28bbb,0 6px 16px -6px #1a1230cc,inset 0 1px 0 #ffffff30}
+}
 .skip-switch{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px 0 10px;border:0;border-radius:99px;font:inherit;font-size:11.5px;font-weight:750;letter-spacing:.05em;white-space:nowrap;
   color:var(--muted,#7a7066);background:#fffdf9c4;
   box-shadow:inset 0 0 0 1px #221b251c,0 1px 3px #0000000d,inset 0 1px 0 #fff;
@@ -92,6 +111,22 @@
 .skip-switch.compact .skip-track{width:22px;height:12px}
 .skip-switch.compact .skip-track:after{width:8px;height:8px}
 .skip-switch.compact[aria-checked="true"] .skip-track:after{transform:translateX(10px)}
+
+/* 单抽结果页友好触发提示（破冰暴击 / 后期补缺 / 今日来信） */
+.result-notice{display:inline-flex;align-items:center;justify-content:center;gap:6px;align-self:center;max-width:min(100%,388px);margin:0 auto 8px;padding:5px 12px;border-radius:14px;
+  font-size:12px;font-weight:750;letter-spacing:.02em;line-height:1.45;text-align:center;white-space:normal;word-break:break-word;
+  color:#5b3806;background:linear-gradient(180deg,#fffdf5,#f7ebd2);border:1px solid #d5b473;
+  box-shadow:inset 0 1px 0 #fff,0 6px 14px -10px #5a380855}
+.result-notice[hidden]{display:none}
+.result-notice .rn-dot{flex:none;width:6px;height:6px;border-radius:50%;background:#c9891a;box-shadow:0 0 0 2px #c9891a2e}
+.result-notice.high{color:#ffefc6;background:linear-gradient(180deg,#3d315a,#231c3a);border-color:#e6c27a88;box-shadow:inset 0 1px 0 #ffffff24,0 8px 18px -10px #1a1230aa}
+.result-notice.high .rn-dot{background:#ffe28a;box-shadow:0 0 0 2px #ffe28a36,0 0 8px #ffd86bcc}
+.result-notice.gapfill{color:#264635;background:linear-gradient(180deg,#f9fdf9,#e7f3ea);border-color:#9fc7ab}
+.result-notice.gapfill .rn-dot{background:#2f8c54;box-shadow:0 0 0 2px #2f8c5426}
+.result-notice.letter{color:#5c3a18;background:linear-gradient(180deg,#fffdf8,#f5ead6);border-color:#d8c19a}
+.result-notice.letter .rn-dot{background:#c97336;box-shadow:0 0 0 2px #c9733626}
+.multi-chip.breakout-chip{color:#ffefc6;background:linear-gradient(180deg,#3d315a,#231c3a);border:1px solid #e6c27a88;box-shadow:0 2px 8px -3px #1a123080}
+.multi-chip.gap-chip{color:#264635;background:linear-gradient(180deg,#f9fdf9,#e7f3ea);border:1px solid #9fc7ab}
 
 /* 单抽仪式中浮现的二游「跳过 ▸▸」按钮 + 极速显现动画 */
 .single-skip{position:fixed;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:42;
@@ -268,7 +303,7 @@ body[data-screen="multi"] .frame{transition:max-width .24s var(--ease)}
 .multi-actions.revealing{opacity:0;transform:translateY(10px);pointer-events:none}
 
 @media(max-width:430px){
-  .pile-count{left:calc(50% + min(22vw,94px));padding:4px 9px 4px 7px;gap:5px}
+  .pile-count{left:auto;right:2px;padding:4px 9px 4px 7px;gap:5px}
   .pile-num{font-size:13.5px}
   .draw-row,.draw-prefs,.multi-actions{width:100%;gap:8px}
   .draw-btn{min-height:54px;padding:7px 8px 6px;border-radius:15px}

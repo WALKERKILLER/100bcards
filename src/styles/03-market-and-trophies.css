@@ -455,7 +455,8 @@ html.tab-layout,html.tab-layout body{height:100%;overflow:hidden;overscroll-beha
 html.tab-layout #frame{height:100vh;height:100dvh;min-height:0;overflow:hidden}
 html.tab-layout #frame>main{flex:1 1 0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 html.tab-layout #frame>main::-webkit-scrollbar{display:none}
-html.tab-layout #homeView{flex:1 0 auto;min-height:100%}
+html.tab-layout #homeView{flex:1 0 auto;min-height:100%;padding-bottom:6px;animation:none}
+html.tab-layout #homeView .stage{min-height:190px}
 html.tab-layout #frame>main>section:not(#homeView){flex-shrink:0;padding-top:12px;animation:none}
 .shared-dock{flex:none;position:relative;z-index:6;width:100%;max-width:420px;margin:0 auto;touch-action:manipulation;padding-top:2px}
 .shared-dock .home-entries{margin:8px 0 4px;max-width:none}
@@ -469,7 +470,8 @@ html.tab-layout #frame>main>section:not(#homeView){flex-shrink:0;padding-top:12p
 .shared-dock .home-foot .foot-left{gap:6px}
 .shared-dock .lang-button,.shared-dock .about-button{display:inline-flex;visibility:visible;touch-action:manipulation}
 .shared-dock .gift-button{grid-column:3;grid-row:1;justify-self:end;max-width:none;gap:4px;padding:0 8px 0 6px;color:var(--muted,#7a7066)}
-.shared-dock .gift-button .gift-color-icon{display:flex;flex:none;align-items:center}
+.shared-dock .gift-button .gift-color-icon{position:relative;display:flex;flex:none;align-items:center}
+.shared-dock .gift-button.has-letter .gift-color-icon:after{content:"";position:absolute;top:-2px;right:-3px;width:7px;height:7px;border-radius:50%;background:linear-gradient(180deg,#ff6a5b,#d93829);box-shadow:0 0 0 1.5px #fffdf8,0 1px 4px #b02a1d66}
 .shared-dock .gift-button svg{width:18px;height:18px}
 .shared-dock .gift-button>*{pointer-events:none}
 .shared-dock .gift-button[hidden]{display:none!important}
@@ -514,6 +516,9 @@ html.tab-layout #frame>main>section:not(#homeView){flex-shrink:0;padding-top:12p
 .offer-pool-tag{position:absolute;top:6px;right:6px;z-index:3;display:inline-flex;align-items:center;gap:2px;padding:1.5px 6px;border-radius:99px;font-size:9px;font-weight:800;letter-spacing:.03em;font-variant-numeric:tabular-nums;pointer-events:none;
   color:#ffe9ad;background:#100b22c4;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);box-shadow:inset 0 0 0 1px #f3cf7a75,0 2px 6px #07041288}
 .offer.group-offer.taken .offer-pool-tag{opacity:.5}
+.offer-new-tag{position:absolute;top:6px;left:6px;z-index:3;display:inline-flex;align-items:center;padding:1.5px 6px;border-radius:99px;font-size:9px;font-weight:800;letter-spacing:.04em;line-height:1.3;pointer-events:none;
+  color:#5b3806;background:linear-gradient(180deg,#fff3c8,#ecc974);box-shadow:inset 0 0 0 1px #c9953675,0 2px 5px #2c1e0a2e}
+.offer.taken .offer-new-tag{display:none}
 .offer.free.meme-free{--a:#d0adff;--lamp:#b77dff88;--badge-outline:#1b0f36;
   background:radial-gradient(95% 110% at 14% 12%,#e1b8ff30 0%,transparent 52%),radial-gradient(90% 90% at 92% 88%,#63b8ff28 0%,transparent 58%),linear-gradient(148deg,#3b1d70 0%,#2b1457 42%,#190d38 78%,#120829 100%);
   box-shadow:inset 0 0 0 1px #d7b7ffcc,inset 0 1px 0 1px #ffffff45,0 16px 26px -14px #1f0d45dd}
@@ -539,6 +544,29 @@ html.tab-layout #frame>main>section:not(#homeView){flex-shrink:0;padding-top:12p
 .dialog-body .data-box{height:auto;min-height:70px;max-height:150px;font:600 11.5px/1.55 ui-monospace,Menlo,Consolas,monospace;letter-spacing:0;text-transform:none;resize:vertical;overflow:auto;word-break:break-all}
 .dialog-body .claim.danger{background:linear-gradient(180deg,#b0443a,#7d2a22);box-shadow:inset 0 0 0 1px #ffb4a866,inset 0 1px 0 #ffffff26}
 .dialog-body .claim.danger.armed{background:linear-gradient(180deg,#d24a3d,#93271e);animation:none}
+
+/* 抽卡几率弹窗：连白蓄力破冰说明 */
+.odds-momentum-box{margin:12px 0 0;padding:10px 12px;border-radius:14px;background:linear-gradient(180deg,#fffdf8,#f5eedf);border:1px solid #dfd1b5;box-shadow:inset 0 1px 0 #fff}
+.odds-momentum-live{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid #221b2512;font-size:12.5px;font-variant-numeric:tabular-nums}
+.odds-momentum-live strong{color:#4d3716;font-weight:800;letter-spacing:.02em}
+.odds-momentum-live span{font-weight:750;color:#8a5a1c}
+.odds-momentum-live.peak strong,.odds-momentum-live.peak span{color:#6d3f06}
+.dialog-body .odds-momentum-desc{margin:0;font-size:12px;line-height:1.58;color:#5c5163}
+
+/* 礼物弹窗：每日免费「今日来信」卡片与分隔线 */
+.gift-letter-card{display:flex;flex-direction:column;gap:10px;padding:12px 14px;margin:0 0 14px;border-radius:16px;
+  background:linear-gradient(180deg,#fffdf8 0%,#f5ecda 100%);border:1px solid #dccaa8;
+  box-shadow:inset 0 1px 0 #fff,0 8px 18px -14px #3a2a1a55}
+.gift-letter-card.claimed{background:linear-gradient(180deg,#faf8f3 0%,#f0ece4 100%);border-color:#221b2518;box-shadow:inset 0 1px 0 #fff}
+.gift-letter-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.gift-letter-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:10.5px;font-weight:800;letter-spacing:.06em;line-height:1.35;
+  color:#5b3806;background:linear-gradient(180deg,#ffefc2,#edd085);box-shadow:inset 0 0 0 1px #c9953655}
+.gift-letter-card.claimed .gift-letter-badge{color:#6f6675;background:#221b250f;box-shadow:none}
+.gift-letter-head strong{font-size:14.5px;font-weight:800;letter-spacing:.04em;color:var(--ink)}
+.dialog-body .gift-letter-desc{margin:6px 0 0;font-size:12.5px;line-height:1.55;color:#5a4f60}
+.gift-letter-btn{width:100%;min-height:40px;height:auto;padding:8px 14px;font-size:13.5px;line-height:1.3;white-space:normal}
+.gift-divider{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:11.5px;font-weight:700;letter-spacing:.06em;color:#8a7f90}
+.gift-divider:before,.gift-divider:after{content:"";flex:1;height:1px;background:#221b2516}
 
 /* Modern Web Guidance: defer rendering of strictly below-the-fold binder cards & trophy rows */
 .binder-grid > .binder-card:nth-child(n+7) {
