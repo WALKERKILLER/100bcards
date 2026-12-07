@@ -64,6 +64,16 @@ export class Service {
     const row = this.db.prepare('SELECT * FROM player_saves WHERE owner_id=?').get(owner) as any;
     return row ? { generation: row.generation, revision: row.revision, schemaVersion: row.schema_version, payload: row.payload ? JSON.parse(row.payload) : null } : null;
   }
+  saveConditional(owner: string, known?: { timeline?: string; generation?: string; revision?: number }, currentTimeline?: string) {
+    if (known?.timeline && known.timeline === currentTimeline && known.generation && known.revision !== undefined) {
+      const meta = this.db.prepare('SELECT generation,revision,schema_version,deleted FROM player_saves WHERE owner_id=?').get(owner) as any;
+      if (!meta) return null;
+      if (!meta.deleted && meta.generation === known.generation && meta.revision === known.revision) {
+        return { generation: meta.generation, revision: meta.revision, schemaVersion: meta.schema_version, payload: null, unchanged: true as const };
+      }
+    }
+    return this.save(owner);
+  }
   writeSave(owner: string, body: any, reset = false) {
     const payload = reset ? null : cleanSave(body.payload);
     if (body.schemaVersion !== 1) throw new DomainError(422, '存档版本不支持');

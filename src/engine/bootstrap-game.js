@@ -14,8 +14,8 @@ import {
   MEME_SPEC, MEME_PROFILES, MEME_EN_WORDS,
 } from '../data/historical-data.js';
 import {
-  S2T, S2T_PHRASES, S2T_NAME, S2T_RE, s2tChars, registerI18nLocales,
-} from '../data/i18n-data.js';
+  S2T, S2T_PHRASES, S2T_NAME, S2T_RE, s2tChars,
+} from '../data/s2t-data.js';
 import {
   GROUP_ID_BASE, isGroupId, GROUP_ABILITIES, GROUP_QUESTIONS, MBTI_LIST,
   STUDIO_SKINS, STUDIO_HAIRS, STUDIO_CLOTHS, STUDIO_HEADS, STUDIO_BODIES,
@@ -59,6 +59,7 @@ export function bootGame(hooks = {}) {
   booted = true;
 const cloudMode=!!activeHooks.cloud?.getSnapshot().enabled;
 let cloudCards=new Map((activeHooks.initialPool?.cards||[]).map(p=>[p.id,{...p,x:p.x??Infinity}]));
+let appliedPoolSig=activeHooks.initialPool?`${activeHooks.initialPool.timeline}:${activeHooks.initialPool.revision}`:'';
 let deferredPool=null;
 let lastRenderedCloudQq=null;
 
@@ -180,19 +181,30 @@ const ATTRIBUTES=ATTRIBUTE_NAMES.map((name,i)=>{
   const rng=randomFor(18769+i*821,0x6b55193d);
   let multiplier=2*Math.floor(rng()*(TOTAL/2))+1;
   if(multiplier%5===0)multiplier+=2;
-  return {name,multiplier:BigInt(multiplier),offset:BigInt(Math.floor(rng()*TOTAL))};
+  const off=Math.floor(rng()*TOTAL);
+  const mHi=Math.floor(multiplier/1e6),mLo=multiplier-mHi*1e6;
+  return {name,multiplier:BigInt(multiplier),offset:BigInt(off),mHi,mLo,off};
 });
-const naturalRankAt=(attribute,index)=>Number((attribute.multiplier*index+attribute.offset)%TOTAL_BIG)+1;
+const naturalRankAt=(attribute,index)=>{
+  const idNum=typeof index==='bigint'?Number(index):index;
+  const iHi=Math.floor(idNum/1e6),iLo=idNum-iHi*1e6;
+  return ((((attribute.mHi*iLo+attribute.mLo*iHi)%100000)*1000000+attribute.mLo*iLo+attribute.off)%100000000000)+1;
+};
 /* Gifted people: fixed blocks of the population are born SR, SSR or (rarely) UR. A gifted person keeps every natural rank
    except a few standout ones, which is what lifts the whole card into that rarity. Who is gifted, and how, is fixed by the id. */
 const GIFT_MULT=2654435761n,GIFT_OFFSET=7919n;
+const GIFT_MHI=2654,GIFT_MLO=435761,GIFT_OFF=7919;
 // tier, first slot, count. The last block puts back the UR places famous people gave up when their rarity came to follow merit.
 const GIFT_BLOCKS=[[4,0,2000],[3,2000,300000],[2,302000,20000000],[1,20302000,200000000],[4,220302000,1892]];
 // a slot of the given tier, u in [0,1) spread over every block of that tier
 function giftSlotAt(tier,u){const blocks=GIFT_BLOCKS.filter(([t])=>t===tier),total=blocks.reduce((s,b)=>s+b[2],0);let k=Math.floor(u*total);for(const [,first,count] of blocks){if(k<count)return first+k;k-=count;}return blocks[0][1];}
-const giftSlot=index=>Number((GIFT_MULT*index+GIFT_OFFSET)%TOTAL_BIG);
+const giftSlot=index=>{
+  const idNum=typeof index==='bigint'?Number(index):index;
+  const iHi=Math.floor(idNum/1e6),iLo=idNum-iHi*1e6;
+  return (((GIFT_MHI*iLo+GIFT_MLO*iHi)%100000)*1000000+GIFT_MLO*iLo+GIFT_OFF)%100000000000;
+};
 function giftTierOf(index){const k=giftSlot(index);for(const [tier,first,count] of GIFT_BLOCKS)if(k>=first&&k<first+count)return tier;return 0;}
-let giftIndex=-1n,giftOverrides=null;
+let giftIndex=-1,giftIHi=0,giftILo=0,giftOverrides=null;
 const giftResolved=new Map();
 function giftCandidates(){
   if(!giftCandidates.list){
@@ -214,26 +226,32 @@ function giftBuild(tier,attempt,id){
   for(let k=0;k<n;k++)map.set(pool[k]._g,Math.max(1,Math.floor(10**(top-r()*1.5))));
   return map;
 }
-function giftFor(index){
-  const tier=giftTierOf(index);if(!tier)return null;
-  let found=giftResolved.get(index);
+function giftFor(idNum){
+  const tier=giftTierOf(idNum);if(!tier)return null;
+  let found=giftResolved.get(idNum);
   if(found===undefined){
-    const id=Number(index)+1;found=null;let fallback=null;
+    const id=idNum+1,identity=identityOf(id);found=null;let fallback=null;
+    const iHi=Math.floor(idNum/1e6),iLo=idNum-iHi*1e6;
     for(let attempt=0;attempt<18&&!found;attempt++){
-      giftIndex=index;giftOverrides=giftBuild(tier,attempt,id);
-      const identity=identityOf(id);
+      giftIndex=idNum;giftIHi=iHi;giftILo=iLo;giftOverrides=giftBuild(tier,attempt,id);
       for(const f of [.3,.5,.7,.9]){const t=snapshot(identity,Math.floor(identity.maxAge*f)).tier;if(t===tier){found=giftOverrides;break;}if(t>tier&&!fallback)fallback=giftOverrides;}
     }
     found=found??fallback??giftOverrides;
-    if(giftResolved.size>4000)giftResolved.delete(giftResolved.keys().next().value);
-    giftResolved.set(index,found);
+    if(giftResolved.size>6000)giftResolved.delete(giftResolved.keys().next().value);
+    giftResolved.set(idNum,found);
   }
   return found;
 }
 function rankAt(attribute,index){
-  if(index!==giftIndex){giftIndex=index;giftOverrides=null;const g=giftFor(index);giftIndex=index;giftOverrides=g;}
+  const idNum=typeof index==='bigint'?Number(index):index;
+  if(idNum!==giftIndex){
+    const iHi=Math.floor(idNum/1e6),iLo=idNum-iHi*1e6;
+    giftIndex=idNum;giftIHi=iHi;giftILo=iLo;giftOverrides=null;
+    const g=giftFor(idNum);
+    giftIndex=idNum;giftIHi=iHi;giftILo=iLo;giftOverrides=g;
+  }
   if(giftOverrides){const rank=giftOverrides.get(attribute._g);if(rank!==undefined)return rank;}
-  return naturalRankAt(attribute,index);
+  return ((((attribute.mHi*giftILo+attribute.mLo*giftIHi)%100000)*1000000+attribute.mLo*giftILo+attribute.off)%100000000000)+1;
 }
 function scoreForRank(rank){
   const cutoff=RARITIES[1].threshold;
@@ -245,7 +263,9 @@ const ABILITIES = BASE_ABILITIES
     const rng=randomFor(7001+ability.seed*857,0xbb67ae85);
     let multiplier=2*Math.floor(rng()*(TOTAL/2))+1;
     if(multiplier%5===0)multiplier+=2;
-    return {...ability,multiplier:BigInt(multiplier),offset:BigInt(Math.floor(rng()*TOTAL))};
+    const off=Math.floor(rng()*TOTAL);
+    const mHi=Math.floor(multiplier/1e6),mLo=multiplier-mHi*1e6;
+    return {...ability,multiplier:BigInt(multiplier),offset:BigInt(off),mHi,mLo,off};
   });
 const ABILITY_INDEX_BY_NAME=new Map(ABILITIES.map(({name},i)=>[name,i]));
 // Hand-authored biographies keyed by the existing person ID.
@@ -2456,15 +2476,17 @@ const ABILITY_POOLS=ABILITY_ERAS.map(year=>ABILITIES.flatMap((ability,i)=>
   !ability.minAge||year>=ability.since&&year<ability.until?[i]:[],
 ));
 function abilityRanks(identity,year){
-  const index=BigInt(identity.id-1);
+  const index=identity.id-1;
   const era=ABILITY_ERAS.findLastIndex(since=>since<=year);
   return ABILITY_POOLS[Math.max(0,era)].map(i=>({i,rank:rankAt(ABILITIES[i],index)}));
 }
 function abilities(identity,age,year,aptitude){
-  const ranks=abilityRanks(identity,year),tags=[];
-  for(const {i,rank} of ranks){
-    if(rank>RARITIES[1].threshold)continue;
-    const ability=ABILITIES[i];
+  const index=identity.id-1;
+  const era=ABILITY_ERAS.findLastIndex(since=>since<=year);
+  const pool=ABILITY_POOLS[Math.max(0,era)],cutoff=RARITIES[1].threshold,tags=[];
+  for(let k=0;k<pool.length;k++){
+    const i=pool[k],rank=rankAt(ABILITIES[i],index);
+    if(rank>cutoff)continue;
     tags.push({i,rank,tier:tierForRank(rank)});
   }
   const early=earlyTalent(identity,age);
@@ -2475,7 +2497,7 @@ function abilities(identity,age,year,aptitude){
 const MODERN_TALENTS=ABILITIES.flatMap((ability,i)=>ability.since>=1850&&ability.minAge?[i]:[]);
 function earlyTalent(identity,age){
   if(identity.historical||age<96)return null;
-  const index=BigInt(identity.id-1),lucky=randomFor(identity.id,0x7e1a0c31)()<.02;
+  const index=identity.id-1,lucky=randomFor(identity.id,0x7e1a0c31)()<.02;
   let best=null;
   for(const i of MODERN_TALENTS){
     if(ABILITIES[i].since<=identity.birth+110)continue;
@@ -3047,7 +3069,7 @@ function rankForScore(score){
   return Math.max(1,Math.floor(RARITIES[1].threshold*10**((99-score)/10)));
 }
 function aptitudeInputs(identity){
-  const index=BigInt(identity.id-1);
+  const index=identity.id-1;
   const ranks=ATTRIBUTES.map(attribute=>rankAt(attribute,index));
   const means=[PHYSICAL_INNATE,COGNITIVE_INNATE].map(group=>
     group.reduce((sum,ability)=>sum+percentileOfRank(rankAt(ability,index)),0)/group.length,
@@ -3276,7 +3298,7 @@ function attributesFor(identity,age,year,career,tags,aptitude){
   if(identity.historical)return historicalAttributes(identity,age);
   const {ranks,fitness,thinking}=aptitude;
   // Base the physique bonuses on the person's birth era, independent of the drawn age.
-  const index=BigInt(identity.id-1),bodyTags=[];
+  const index=identity.id-1,bodyTags=[];
   for(const i of PHYSICAL_ABILITY_INDICES){
     const {minAge,since,until}=ABILITIES[i];
     if(minAge&&(identity.birth<since||identity.birth>=until))continue;
@@ -3635,7 +3657,7 @@ function spacedText(ctx,text,x,y,track){
   ctx.textAlign='left';
   chars.forEach((c,i)=>{ctx.fillText(c,px,y);px+=widths[i]+track;});
 }
-function paperTexture(strength){
+function paperTextureCanvas(strength){
   const c=document.createElement('canvas');c.width=c.height=180;
   const ctx=c.getContext('2d'),img=ctx.createImageData(180,180),rng=randomFor(20261112,0x5eed);
   for(let i=0;i<img.data.length;i+=4){const v=rng();img.data[i]=img.data[i+1]=img.data[i+2]=v<.5?70:255;img.data[i+3]=Math.floor(rng()*22*strength);}
@@ -3646,7 +3668,17 @@ function paperTexture(strength){
     ctx.strokeStyle=rng()<.5?`rgba(90,70,40,${.1*strength})`:`rgba(255,255,255,${.3*strength})`;ctx.lineWidth=.4+rng()*.5;
     ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+Math.cos(a)*l*.5+rng()*2,y+Math.sin(a)*l*.5+rng()*2,x+Math.cos(a)*l,y+Math.sin(a)*l);ctx.stroke();
   }
-  return c.toDataURL();
+  return c;
+}
+function applyPaperTextureAsync(prop,strength){
+  const c=paperTextureCanvas(strength);
+  if(typeof c.toBlob==='function'){
+    c.toBlob(blob=>{
+      if(blob)document.documentElement.style.setProperty(prop,`url(${URL.createObjectURL(blob)})`);
+    });
+  }else{
+    document.documentElement.style.setProperty(prop,`url(${c.toDataURL()})`);
+  }
 }
 function drawCardBack(canvas){
   const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,u=w/100;
@@ -4342,8 +4374,9 @@ function paintEarth(){
   ctx.restore();
   return earthCanvas=c;
 }
+let earthPixels=null;
 function drawGlobe2D(ctx,cx,cy,R,spin=1.9){
-  const src=paintEarth().getContext('2d').getImageData(0,0,1024,512).data,size=Math.ceil(R*2),img=ctx.createImageData(size,size);
+  const src=earthPixels||(earthPixels=paintEarth().getContext('2d').getImageData(0,0,1024,512).data),size=Math.ceil(R*2),img=ctx.createImageData(size,size);
   const L=[-.5,-.62,.6],ct=Math.cos(.41),st=Math.sin(.41),ca=Math.cos(spin),sa=Math.sin(spin);
   for(let py=0;py<size;py++)for(let px=0;px<size;px++){
     const x=(px+.5-R)/R,y=-(py+.5-R)/R,r2=x*x+y*y;
@@ -4889,7 +4922,9 @@ const pack3d={packKey:'base:1',ok:false,gl:null,face:0,spin:1,fly:0,flyStart:0,g
 function initPack3d(){
   const canvas=byId('pack3d');
   try{
-    const gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true});
+    const initDpr=renderDpr(),iw=Math.round(canvas.clientWidth*initDpr),ih=Math.round(canvas.clientHeight*initDpr);
+    if(iw&&ih){canvas.width=iw;canvas.height=ih;}
+    const gl=canvas.getContext('webgl',{alpha:true,antialias:!mobileRender&&!inAppWebView,premultipliedAlpha:true});
     if(!gl)return false;
     const compile=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));return sh;};
     const prog=gl.createProgram();
@@ -4897,7 +4932,7 @@ function initPack3d(){
     gl.bindAttribLocation(prog,0,'aP');gl.linkProgram(prog);
     if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
-    const NU=44,NV=72,verts=[];
+    const NU=mobileRender||inAppWebView?28:44,NV=mobileRender||inAppWebView?44:72,verts=[];
     for(const side of [1,-1])for(let j=0;j<NV;j++)for(let i=0;i<NU;i++){
       const u0=i/NU,u1=(i+1)/NU,v0=j/NV,v1=(j+1)/NV;
       verts.push(u0,v0,side,u1,v0,side,u1,v1,side,u0,v0,side,u1,v1,side,u0,v1,side);
@@ -4965,7 +5000,7 @@ function showPackFallback(){const c=byId('pack3d');if(!pack3d.fallback){const im
 function hidePackFallback(){if(pack3d.fallback){pack3d.fallback.remove();pack3d.fallback=null;}byId('pack3d').style.visibility='';}
 function sizePack3d(){
   if(!pack3d.ok)return;
-  const c=pack3d.canvas,dpr=Math.min(window.devicePixelRatio||1,2);
+  const c=pack3d.canvas,dpr=renderDpr();
   const w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);
   if(w&&h&&(c.width!==w||c.height!==h)){c.width=w;c.height=h;}
 }
@@ -6133,14 +6168,24 @@ function computeGroupCards(rosterOverride){
 function getGroupPersonById(id){
   return computeGroupCards().get(id)||null;
 }
+function isGroupCardKey(key){
+  const colon=key.indexOf(':');
+  return colon>0&&isGroupId(Number(key.slice(0,colon)));
+}
 function invalidateGroupCaches(){
   groupComputedSig='';
-  portraitCache.clear();
-  tierOfKey.clear();
-  trophyMemo.clear();
-  if(typeof resetTrophyAcc==='function')resetTrophyAcc();
-  if(typeof cachedTierCounts!=='undefined')cachedTierCounts=null;
-  binderSearchIndex.clear();
+  let hadGroupCard=false;
+  for(const k of [...portraitCache.keys()])if(isGroupCardKey(k))portraitCache.delete(k);
+  for(const k of [...tierOfKey.keys()])if(isGroupCardKey(k)){tierOfKey.delete(k);hadGroupCard=true;}
+  for(const k of [...trophyMemo.keys()])if(isGroupCardKey(k)){trophyMemo.delete(k);hadGroupCard=true;}
+  for(const k of [...binderSearchIndex.keys()])if(isGroupCardKey(k))binderSearchIndex.delete(k);
+  if(!hadGroupCard&&typeof save!=='undefined'&&Array.isArray(save?.keys)){
+    for(let i=0;i<save.keys.length;i++){if(isGroupCardKey(save.keys[i])){hadGroupCard=true;break;}}
+  }
+  if(hadGroupCard){
+    if(typeof resetTrophyAcc==='function')resetTrophyAcc();
+    if(typeof cachedTierCounts!=='undefined')cachedTierCounts=null;
+  }
   binderLastSig='';
   updateGroupEntryBadge();
 }
@@ -6272,19 +6317,30 @@ function storeSave(){
 }
 function captureCloudSave(){
   const local=new Map((save.localGroupCards||[]).map(p=>[p.id,p]));
-  for(const p of computeGroupCards(activeGroupRoster()).values())local.set(p.id,publicProjection(p));
+  if(!cloudMode){
+    for(const p of computeGroupCards(activeGroupRoster()).values())local.set(p.id,publicProjection(p));
+  }
   const keys=save.keys||[];
   let tc=cachedTierCounts;
   if(!tc||tc.reduce((a,b)=>a+b,0)!==keys.length){
     const counts=[0,0,0,0,0];
-    let counted=0;
-    try{
-      for(let i=0;i<keys.length;i++){
-        const t=typeof keyTier==='function'?keyTier(keys[i]):loadCollectedPerson(keys[i]).tier;
-        if(t>=0&&t<5){counts[t]++;counted++;}
-      }
-    }catch{}
+    let counted=0,missing=0;
+    for(let i=0;i<keys.length;i++){
+      const t=tierOfKey.get(keys[i]);
+      if(t!==undefined&&t>=0&&t<5){counts[t]++;counted++;}
+      else missing++;
+    }
+    if(missing>0&&missing<=120){
+      try{
+        for(let i=0;i<keys.length;i++){
+          if(tierOfKey.has(keys[i]))continue;
+          const t=typeof keyTier==='function'?keyTier(keys[i]):loadCollectedPerson(keys[i]).tier;
+          if(t>=0&&t<5){counts[t]++;counted++;}
+        }
+      }catch{}
+    }
     if(counted===keys.length){cachedTierCounts=counts;tc=counts;}
+    else tc=null;
   }
   const out={...save,localGroupCards:[...local.values()],...(tc?{tierCounts:tc.slice()}:{})};
   delete out.groupRoster;
@@ -6424,7 +6480,7 @@ const I18N_PATS=[
 ];
 let LANG='zh';
 const LANG_KEY='archive-lang';
-function langReady(code){return code==='zh'||!!I18N[code]?.ready;}
+function langReady(code){return LANGS.some(([available])=>available===code);}
 function detectLang(){
   const supported=code=>LANGS.some(([available])=>available===code)&&langReady(code);
   try{
@@ -6462,7 +6518,7 @@ function trIn(lang,s){
 // translate one piece of Chinese text into the current language (English, then the original, when a phrase is missing)
 function tr(s,lang=LANG){
   if(lang==='zh'||!s||!HAN.test(s))return s;
-  if(lang==='zh-Hant')return I18N[lang].words[s]??toHant(s);
+  if(lang==='zh-Hant')return I18N[lang]?.words?.[s]??toHant(s);
   const t=s.trim();if(!t)return s;
   if(lang!=='zh-Hant'){const latin=NAME_LATIN.get(t);if(latin){const n=localName(t,lang)??latin;return t===s?n:s.replace(t,n);}}
   let out=trIn(lang,t)??(lang!=='en'?trIn('en',t):null);
@@ -6528,7 +6584,42 @@ function i18nRestore(){
     n=w.nextNode();
   }
 }
-function setLang(code,save=true){
+let i18nLocalesPromise=null,i18nLocalesLoaded=false,enWishesBuilt=false;
+const i18nPatchHooks=[];
+function registerI18nPatch(fn){fn();i18nPatchHooks.push(fn);}
+function ensureEnWishes(){
+  if(enWishesBuilt||!I18N.en?.wishMap)return;
+  enWishesBuilt=true;
+  const M=I18N.en.wishMap,W=I18N.en.words;
+  for(const [pattern,opts] of WISH_CALLS){
+    const ep=M[pattern];if(!ep||pattern==='{}')continue;
+    const zo=opts.map(o=>o.split('/')),eo=opts.map(o=>M[o]?.split('/'));
+    if(eo.some(x=>!x))continue;
+    const walk=(k,zt,picks)=>{
+      if(k===zo.length){
+        let n=0;const et=/\{\d\}/.test(ep)?ep.replace(/\{(\d)\}/g,(_,d)=>eo[d][picks[d]]):ep.replace(/\{\}/g,()=>eo[n][picks[n++]]);
+        W[zt]=et;return;
+      }
+      zo[k].forEach((z,i)=>walk(k+1,zt.replace('{}',z),[...picks,i]));
+    };
+    walk(0,pattern,[]);
+  }
+  delete I18N.en.wishMap;
+  if(I18N.en?.words){Object.assign(I18N.en.words,{'星座':'Zodiac','星座 / 生日':'Zodiac / Birthday'});for(const z of ZODIAC_SIGNS)I18N.en.words[z.name]=z.enName;}
+}
+function ensureI18nLocales(){
+  ensureEnWishes();
+  if(i18nLocalesLoaded)return Promise.resolve();
+  if(!i18nLocalesPromise){
+    i18nLocalesPromise=import('../data/i18n-data.js').then(mod=>{
+      mod.registerI18nLocales(I18N, i18nWishes, { WU_ZETIAN_EMPRESS_WISH, WU_ZETIAN_ROLES });
+      for(const fn of i18nPatchHooks)fn();
+      i18nLocalesLoaded=true;
+    }).catch(e=>{i18nLocalesPromise=null;throw e;});
+  }
+  return i18nLocalesPromise;
+}
+function applyLangDom(code){
   i18nObserver?.disconnect();i18nRestore();
   LANG=code;document.documentElement.lang=code;
   const heading=byId('gameTitle');
@@ -6536,9 +6627,17 @@ function setLang(code,save=true){
   heading.lastChild.nodeValue=tr('分之一');
   byId('gameTagline').textContent=tr('从地球历史上的所有人类中抽一个！');
   document.title=tr('1000亿分之一');
-  if(save)try{localStorage.setItem(LANG_KEY,code);}catch{}
   i18nWatch();
   document.dispatchEvent(new Event('langchange'));
+}
+function setLang(code,save=true){
+  if(save)try{localStorage.setItem(LANG_KEY,code);}catch{}
+  if(code==='zh'){applyLangDom(code);return;}
+  if(code==='en'){ensureEnWishes();applyLangDom(code);return;}
+  if(i18nLocalesLoaded&&I18N[code]?.ready){applyLangDom(code);return;}
+  ensureEnWishes();
+  applyLangDom(code);
+  void ensureI18nLocales().then(()=>{if(LANG===code)applyLangDom(code);}).catch(()=>{});
 }
 const LANG_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.6 12.6 8.5 6.3l2.9 6.3M6.6 10.5h3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="9.5" y="8.5" width="12" height="12" rx="3" fill="#fffdf8" stroke="currentColor" stroke-width="1.5"/><text x="15.5" y="18.3" text-anchor="middle" font-size="8.6" font-weight="700" fill="currentColor" font-family="system-ui,sans-serif">文</text></svg>';
 
@@ -6597,22 +6696,6 @@ Object.assign(I18N.en.words,{'生得太早':'Born too early','可体现于':'Sho
 // wishes
 I18N.en.wishMap={"咳嗽/发烧/腿疼/头疼/腹痛/胸闷/牙疼/伤口发炎/夜里喘不上气的毛病/头晕/背痛/手腕疼/耳朵嗡嗡响的毛病/眼睛干疼/吃不下东西的毛病/动不动就累的毛病": "cough/fever/sore leg/headache/stomachache/tight chest/toothache/infected wound/breathlessness at night/dizziness/back pain/sore wrist/ear ringing/eye pain/poor appetite/constant fatigue", "走到门口晒会儿太阳/睡一个安稳觉/不扶墙也能站起来/像以前那样散步/一口气走完门前那条路/吃得下一顿完整的饭/不用家人整夜守着/自己洗衣吃饭/和家里人出趟门/做一会儿手上的活/把落下的事情一点点补上/去看看惦记的人/有力气帮家里做点事/再出去吹一会儿风/笑的时候不觉得疼/起床后有力气打理自己": "sit in the sun by the door/sleep soundly/stand without leaning on the wall/take walks like before/walk the whole road in one go/eat a full meal/spare my family the night watch/wash and feed myself/go out with my family/do a little handiwork/catch up on what I've missed/visit the people I miss/help out at home/feel the breeze outside again/laugh without it hurting/get up with strength to tend myself", "希望身上的{}早点过去，能{}": "I hope my {} clears up soon so I can {}", "希望{}别再耽误我{}": "I hope my {} stops keeping me from {}", "一觉睡到天亮/出门见家人/好好吃饭/慢慢走远一点/做完手里的活/给家人帮忙/想事情/说话": "sleeping through the night/visiting family/eating properly/walking a little farther/finishing my work/helping my family/thinking clearly/talking", "但愿哪天醒来，{}已经轻一些，我就能{}": "If only I'd wake one day with my {} easing, so I could {}", "出门活动一会儿/和人好好说话/把吃不完的饭吃完/少麻烦家里人/再试着做一点事/去门外坐坐": "get out for a while/talk with people properly/finish a whole meal/be less of a burden at home/try doing some work again/sit outside the door", "希望{}的时候，{}也够看一次病": "I hope when {}, {} will cover a doctor's visit", "突然发病/伤口没好/夜里烧得厉害/病了好几天/旧病又犯/疼得站不稳/总是咳嗽/身体实在撑不住/卧床起不来/眼睛越来越看不清": "I fall suddenly ill/my wound won't heal/the fever burns at night/I've been sick for days/the old illness returns/the pain won't let me stand/the cough won't stop/my body gives out/I'm stuck in bed/my eyes keep getting worse", "手头留下的钱/这几天挣到的钱/家里攒下的钱/平时省下的那点钱/攒了很久的积蓄/亲友凑出来的钱/我自己想办法挣的钱/还没花完的工钱": "the money I have left/what I earned these days/the family savings/what little I've saved/years of scrimped savings/money friends pooled/money I earn myself/my unspent wages", "想给{}找个能放心的医生，{}": "I want a doctor I can trust for {}, {}", "自己/母亲/父亲/孩子/家里老人/爱人/一直照顾我的人/身体不好的亲人": "myself/my mother/my father/my child/the elders at home/my love/the one who cares for me/an ailing relative", "最好走得过去/付得起诊费就好/想把病根一次问清楚/希望开得起药/最好这次能治好/不用来回折腾家里人/能早一点看上就好/想去一趟就知道该怎么办": "ideally within walking distance/one whose fee I can afford/to get to the root of it/and medicine I can afford/hopefully cured this time/without dragging the family around/and soon/to know what to do in one visit", "希望{}赶紧好，好让我{}": "I hope my {} gets better fast so I can {}", "咳嗽/发烧/肚子疼/腿疼/牙疼/耳朵疼/头晕/手上的伤/胸口闷/喉咙疼": "cough/fever/tummy ache/sore leg/toothache/earache/dizziness/hurt hand/tight chest/sore throat", "能跑着出门/可以好好睡觉/再和朋友玩/能吃完一整碗饭/跟家人出去走走/不用一直躺着/不用天天吃苦东西/能坐到门口晒太阳/自己走到喜欢的地方/还能做手上的小东西/可以笑大声一点/能在外面待久一点": "run outside/sleep well/play with friends again/finish a whole bowl/go out with my family/stop lying in bed/stop taking bitter medicine/sit in the sun by the door/walk to my favorite place/make my little things again/laugh out loud/stay outside longer", "母亲/父亲/父母/爱人/家里老人/几个孩子/一路陪我的人/最小的孩子/从小照顾我的人/在外的亲人": "my mother/my father/my parents/my love/the elders at home/the kids/the one who walked beside me/my youngest/the one who raised me/family far away", "吃许多顿家常饭/再一起走走旧路/一起看很多次日落/把家里那件事做完/在想见的时候就见得到/不慌不忙地说几句话/记得从前讲过的话/过完几个安安稳稳的年头/有机会结伴去看想看的地方/把各自的烦心事慢慢讲完/再过一些寻常日子/一起坐着等天亮/等到一家人都聚齐/在同一个屋檐下醒来/听彼此讲年轻时的事/看着下一代慢慢长大": "share many home-cooked meals/walk the old roads together/watch many sunsets together/finish that family matter/see each other whenever we like/talk without hurrying/remember what we once said/live a few peaceful years/go see the places we dream of/talk through our worries slowly/have some ordinary days/sit together waiting for dawn/wait until the whole family gathers/wake up under the same roof/hear each other's stories of youth/watch the next generation grow", "想和{}再{}": "I hope {0} and I can {1} again", "希望{}一直平安，至少能{}": "I hope {0} will always be safe, so we can at least {1}", "愿{}都活得比我久，还能{}": "May {0} outlive me, so we can still {1}", "父母/我养大的孩子/一直帮衬我的人/从小一起长大的人/家里的后辈/爱人/走远了的亲人/家里的姐妹/家里的兄弟": "my parents/the kids I raised/the one who always helped me/my childhood friends/the young ones at home/my love/family who moved far away/my sisters/my brothers", "希望自己能多活许多年，亲眼等到{}": "I hope to live many more years, long enough to see {}", "孩子们能照顾好自己/家里人重新团聚/在外的人都回到家/最小的孩子成家/亲人熬过眼前的难关/我们有一处安稳的家/从前的荒地重新有收成/老朋友回来见我/家里的小孩长大/失散的人被找回来/我亲手留下的东西被人用上/晚辈能过得比我轻松/有人把我的手艺接过去/手里没做完的事有结果/我们还可以一起过个好年/孩子不用再担心温饱/最要紧的人回到身边/我惦记的事都了结": "the children look after themselves/the family together again/everyone abroad back home/the youngest settle down/my family through this hard time/us in a safe home/the old wasteland bear crops again/old friends come back to see me/the little ones grow up/the lost found again/the things I made put to use/the young ones live easier than me/someone take up my craft/my unfinished work bear fruit/us share one more good New Year/the children free from hunger/the one who matters most back by my side/everything I worry about settled", "希望能一直活下去，{}也一直{}": "I hope to live on and on, and that {} will always {}", "爱人/家里人/我牵挂的人/我的孩子/父母/那些陪我长大的人": "my love/my family/the ones I care about/my children/my parents/those who grew up with me", "健健康康/和我在一起/有时间来看看我/能吃得下睡得着/过得顺心/住得离我近一点/还愿意听我说话/有事愿意告诉我": "be healthy/be with me/find time to visit me/eat and sleep well/have an easy life/live close to me/still listen to me/tell me their troubles", "希望{}永远在我身边，还能陪我{}": "I hope {} will always be by my side, so we can {}", "妈妈/爸爸/爷爷奶奶/家里人/我的好朋友/家里最疼我的人": "Mom/Dad/Grandma and Grandpa/my family/my best friend/the one who loves me most", "玩一会儿/走到河边看看/听很久的故事/看星星/吃家里做的饭/认那些我还不会认的东西/过生日/看我长大/在路上说说话/坐在门口看天/在外面再待一会儿/做一个小玩意": "play a while/walk down to the river/listen to long stories/watch the stars/eat home cooking/learn the things I don't know yet/have my birthdays/be there as I grow up/chat along the road/sit by the door watching the sky/stay outside a little longer/make a little toy", "热饭/粥/烤熟的食物/能填饱肚子的东西/一顿扎实的饭/能带走的干粮/可以留到明天的食物/家里人做的饭/干净的水和热乎的吃食/不用分成小口的食物": "hot food/porridge/cooked food/something filling/a solid meal/food to carry/food that keeps till tomorrow/a home-cooked meal/clean water and warm food/a meal they needn't ration", "天气变冷之前/太阳下山之前/饿得没力气之前/家人都回到住处的时候/开始下一天的活以前/走下一段路之前/晚上睡觉以前/明天醒来以前/天刚亮的时候/大家还聚在一起的时候": "before it turns cold/before sundown/before we're too hungry to move/when the family is home/before the next day's work/before the next stretch of road/before bedtime/before we wake tomorrow/at first light/while we're all still together", "希望{}，家里每个人都能吃上{}": "I hope that {}, everyone at home gets {}", "想留一点{}，好让{}也能吃饱": "I want to set aside {} so {} can eat their fill too", "食物/能保存的东西/干粮/家里剩下的粮/今天多出来的吃食/自己舍不得吃的那份": "some food/something that keeps/some dry rations/the leftover grain/today's extra food/my own share", "家里老人/小孩子/生病的人/一起干活的人/走远了才回来的人/照顾我的人/赶了一天路的人/忙得顾不上吃饭的人/最小的孩子/睡醒以后才吃东西的人": "the elders/the little ones/the sick/those working with us/those back from afar/the one who looks after me/those who walked all day/those too busy to eat/the youngest child/whoever wakes up late", "希望在{}之前，能找到{}": "I hope we find {1} before {0}", "天气越来越冷/雨下大/河水涨高/天彻底黑了/队伍继续往前走/大风刮起来/家里人没力气走/手里的食物吃完/积雪盖住地面/下一次出发": "it gets any colder/the rain gets heavy/the river rises/night falls/the group moves on/the wind picks up/the family can't walk on/our food runs out/snow covers the ground/we set out again", "挡风的地方/干燥的落脚处/一处能生火的地方/能休息一晚的住处/离干净水源近的营地/可以和家人待在一起的地方/不会积水的一块地/有遮蔽的山坡/熟悉的归路/一起走失的人/还能采到食物的地方/有树荫可以休息的地方": "shelter from the wind/a dry place to stop/a place to light a fire/somewhere to rest tonight/a camp near clean water/a place to stay with family/ground that won't flood/a sheltered hillside/the familiar way home/the ones we lost along the way/a place with food to gather/shade to rest in", "想去看看{}，回来以后把见到的东西讲给{}听": "I want to see {}, then come back and tell {} all about it", "水流的源头/那座高山的另一边/队伍很少去的山谷/天边那片树林/候鸟离开的方向/看得见却从没走到的地方/脚印消失的地方/水位退下去后的河湾/从前落脚的那块地/前人说过的石壁": "where the river begins/the far side of that mountain/the valley we rarely visit/the forest on the horizon/where the birds fly off to/the place I see but never reached/where the tracks vanish/the river bend after the flood/where we once camped/the rock wall the elders spoke of", "孩子/母亲/父亲/家里人/和我一起长大的人/同伴/后辈/一直守在住处的人/在路上相互照应的人/留在营地的人": "the kids/Mother/Father/my family/those I grew up with/my companions/the young ones/those who stay home/those who look out for me/those left at camp", "播种/收割/修好水渠/整理粮仓/把种子留过冬/给地里除草/把地里干了的地方浇透/照顾好家里的牲口/把干粮装好/把来年的土地分配好/在田边留下种子/在旧地里重新种出东西": "the sowing/the harvest/fixing the ditch/sorting the granary/keeping seed through winter/weeding the field/watering the dry patches/tending the livestock/packing the rations/dividing next year's land/leaving seed by the field/replanting the old plots", "希望{}赶得上，到了{}家里还有粮": "I hope {} won't come too late, so there's still grain at home by {}", "雨季/需要的那场雨/轮到我们用水的时候/暖起来的时候/种子发芽的日子/从外面换粮的人/收成最要紧的日子/家里人回来帮忙的时候/好天气/地里退水的时候": "the rainy season/the rain we need/our turn for water/the warm weather/the day the seeds sprout/the grain traders/the harvest days/family coming home to help/good weather/the floodwater receding", "冬天/下一次播种前/最难熬的一个月/来年开春/一家人团圆那天/孩子最能吃的时候/搬回旧住处的那天/大家最忙的时候": "winter/the next sowing/the hardest month/next spring/the family reunion/the kids' hungriest years/the move back home/the busiest season", "想在{}之前做完{}，今年能多留一份吃的": "I want to finish {1} before {0}, so we keep a bit more food this year", "天变冷/雨停/地里的水退完/太阳落山/家里老人累倒/换粮的人走远/一家人决定搬走/孩子都回到家/借来的东西得还/来年开春": "it turns cold/the rain stops/the floodwater drains/the sun sets/the old folks wear out/the grain traders leave/the family decides to move/the kids all come home/the borrowed things go back/next spring", "把欠下的钱还上/修好一家人的住处/让孩子学门手艺/帮家里人把病看好/让父母过得轻松一点/把生活里的旧东西换一换/攒一点真正能留住的积蓄/从欠账的日子里缓过来/给自己留几天休息时间/买下做活需要的东西/把远方的亲人接过来/给家人买一顿好饭/以后能选自己想做的活/家里遇上急事时有钱应付/让家人不再为小钱争吵/去一趟很想去的地方": "pay off my debts/fix up our home/let the kids learn a trade/get my family treated/make life easier for my parents/replace our worn-out things/save something that lasts/get out from under debt/take a few days off/buy the tools I need/bring my faraway family over/treat the family to a good meal/choose my own work someday/have money for emergencies/stop the family fighting over pennies/go somewhere I've longed to see", "多接几份活/把这几天的活做仔细/换个更有盼头的营生/把做出来的东西卖出去/省下平日零碎的开销/趁自己还有力气多干些活/学会一门能养活自己的手艺/去更容易找到活的地方/把能做的事情一样样做完/等来一个靠谱的买家/用积蓄把活做得更好一点/攒下一笔大钱/把这些年学会的本事用上/做点能留下收入的事": "take on more work/do these jobs well/find better work/sell what I make/cut small daily costs/work hard while I still can/learn a trade that pays/go where work is easier to find/do everything I can/find a reliable buyer/put my savings into my work/save up a fortune/put my skills to use/build a steady income", "想{}，这样就能{}": "I want to {}, so I can {}", "希望手头宽裕一点。要真攒到了钱，第一件事是{}": "I hope to have a little more money. If I ever save some, first I'll {}", "把欠账结清/给家里人买吃的/补好房顶/把家里最破的一件东西换掉/让亲人去看病/买齐做活用的东西/让孩子安心学点东西/去见一个惦记很久的人/攒起来等急用/请家里人吃顿饭/换个暖和一点的住处/把手上的活做成一门营生": "settle my debts/buy food for the family/patch the roof/replace our most worn-out thing/send family to the doctor/buy all my work tools/let the kids study in peace/visit someone I've long missed/keep it for emergencies/treat the family to dinner/move somewhere warmer/turn my work into a business", "想把{}练得更熟，做到{}": "I want to get better at {}, so I can {}", "修东西/把东西做齐整/认路/记账/安排一天的活/手上最难的一步/照看家人/保存吃的/讲清楚一件事/家里一直传下来的手艺/自己靠来吃饭的那门本事/分辨好坏/和别人一起做活/把剩下的材料利用起来/把容易出错的一道工序做好": "fixing things/making things neat/finding my way/keeping accounts/planning a day's work/the hardest step of my craft/caring for family/preserving food/explaining things clearly/the family craft/the skill I live by/telling good from bad/working with others/using up leftover materials/the step where mistakes happen", "别人来问时说得明白/手上做起来省一点力气/赶时间也能做好/少一点白费工夫/自己能把整件事做完/也能教会小孩子/下次遇到麻烦时有个办法/能给家里帮更多的忙/不把事情留给后来的人/遇上急事也不慌/自己做出来能放心用/在换个地方生活时也能用得上": "explain it clearly when asked/do it with less effort/do it well in a rush/waste less effort/finish a whole job myself/teach the little ones/handle the next trouble/help more at home/leave nothing for others to fix/stay calm in a pinch/trust what I make/use it wherever I live", "想靠自己的力气{}，以后{}": "I want to {} on my own strength, and then {}", "把家里的重活做完/走完那条远路/把担子挑回家/从水里把东西捞上来/扛起从前拿不动的东西/完成一天完整的活/帮同伴把东西搬到地方/把一整件事撑过去/攒够路上用的吃食/把需要帮忙的人扶起来": "finish the heavy chores at home/walk that long road/carry the load home/haul things out of the water/lift what I once couldn't/do a full day's work/help friends move things/see a whole task through/save enough food for the road/help up those who need it", "就能少麻烦别人/也能带家里人一起去/就有底气去更远的地方/能自己养活自己/能去帮一个需要我的人/遇到难事时不用先退一步/不再总让家里人替我担心/还能有精力多做一点事/可以参加以前只能看着的活动": "need others less/take my family along too/dare to go farther/support myself/help someone who needs me/not back down from hard things/stop my family worrying/have energy left for more/join in what I could only watch", "小时候住过的地方/家人离开的那个路口/以前一起干活的地方/第一次离家时走过的路/家里老人常提起的地方/很多年没回去的老家/以前能碰到老朋友的地方/从前一家人吃饭的地方/我最熟悉的那段路/那些人曾经聚在一起的地方/离开时说过还会回去的地方/离家最近的河湾/自己第一次能走到的远处": "where I lived as a child/the crossroads where family left/where we used to work together/the road I took when I first left home/the place the elders always mention/my hometown, unvisited for years/where I used to meet old friends/where the family used to eat/the road I know best/where those people used to gather/the place I promised to return to/the river bend nearest home/the first faraway place I walked to", "再见一见还在那里的人/坐下来看看周围变成什么样了/把没说完的话说完/问清从前一直没问的事/找找自己还认得的东西/把曾经借过的东西还回去/把孩子也带过去看看/给很久不见的人带点吃的/和留下来的人聊聊天/听听当年留下的人的消息/再走一遍从前的路/把这几年发生的事讲给熟人听": "see whoever is still there/sit and see how it's changed/finish what I didn't say/ask what I never asked/look for things I still know/return what I once borrowed/show it to the kids/bring food to old friends/chat with those who stayed/hear news of those who stayed/walk the old roads again/tell old friends about these years", "想回{}，{}": "I want to go back to {} and {}", "希望还有机会回一趟{}，这次能{}": "I hope to return to {} once more, and this time {}", "想去{}，{}": "I want to go to {}, {}", "河的另一头/远处的山脚/从来没走过的路/亲人搬去的地方/能看到开阔天空的地方/家附近最高的地方/旧路尽头的地方/走出去才能看见的田野/以前只听说过的聚落/从来没靠近过的树林": "the far side of the river/the foot of the distant mountains/a road I've never walked/where my family moved/a place with open sky/the highest point near home/the end of the old road/the fields beyond/the settlement I've only heard of/the forest I've never neared", "最好能带上一个认识的人/希望走累了还能继续往前/想亲眼看看那里的人怎么过日子/回来以后能讲点新鲜的事/有机会就在那里住几天/想弄清那边是不是真的和这里不一样/想带上家里从没出过远门的人/到那儿先坐一会儿再说/想找到点可以带回家的东西/我想自己选什么时候回来": "ideally with someone I know/and keep going even when tired/to see how people live there/and bring back some news/maybe stay a few days/to see if it's really different/with family who've never left home/and sit a while when I get there/to find something to bring home/and come back when I choose", "认字/算账/写清楚想说的话/把别人的话记牢/把学到的东西讲明白/做一件以前不会做的事/读懂手头的书/记下自己的经历/说一门外地话/看懂那些看不懂的记号/把漏掉的功课赶上/把一件难事拆开慢慢弄清楚/把见过的地方画出来/学会问清楚不明白的事/把教我的人说过的话记住": "read/do sums/write what I mean/remember what people say/explain what I've learned/do something new/read the books I have/record my life/speak another tongue/read those strange marks/catch up on lessons/break a hard problem down/draw the places I've seen/ask about what I don't get/remember my teachers' words", "想学会{}，以后就能{}": "I want to learn to {}, so I can {}", "独自把事情办好/教给想学的人/去陌生的地方少一些害怕/帮家里把事情弄清楚/给后来的人留下些什么/换一个能学更多本事的营生/听懂外地来的人在说什么/不再每回都请别人代劳/做成一直没做成的事/跟懂行的人请教难题/让一个家人少操一点心/明白从前总想不通的事/用在自己以后要做的事情上/告诉别人我是怎么学会的": "get things done alone/teach those who want to learn/fear strange places less/help sort out family matters/leave something for those after me/find work that teaches more/understand people from afar/stop asking others to do it/finally do what I never could/ask experts the hard questions/ease a family member's worries/understand what always puzzled me/use it in what I'll do next/tell others how I learned", "希望有人看见我在{}上的本事，至少让我{}": "I hope someone sees my skill at {}, and at least lets me {}", "手艺/算账/把人带到地方/做出有用的东西/把复杂的话讲清楚/教别人做事/处理眼前的难题/记住各种细节/照顾人/分辨东西的好坏/领着人干活/把手头的小活做完整": "my craft/accounts/guiding people/making useful things/explaining hard things/teaching others/solving problems/remembering details/caring for people/judging quality/leading a crew/finishing small jobs well", "试着做一次最难的那一步/带一次真正要紧的活/用这门本事养活自己/帮上我想帮的人/把自己做过的事说给别人听/留下自己的名字/得一次和别人同样的机会/让家里人知道我在忙什么/用它做好一件值得记住的事": "try the hardest step once/take on one job that matters/earn a living with it/help the ones I want to help/tell others what I've done/make a name for myself/get the same chance as others/show my family what I've been doing/do something worth remembering with it", "想在{}以后，过上{}的日子": "Once {}, I want a life {}", "手上的事都做完/忙完眼前这一阵/家里人能自立/搬回熟悉的地方/在外的家人都回来/那件大家都在争的事过去/身体能休息一阵/家里欠的东西都还清/把本事教给下一个人/不用再每天赶着出门/处理掉一堆没做完的事/有了自己的小住处": "my work is done/this busy stretch is over/the family can stand on its own/we move back somewhere familiar/the family abroad come home/that quarrel blows over/I can finally rest/our debts are paid/I've passed on my skills/I needn't rush out daily/the pile of unfinished things is cleared/I have a little place of my own", "没人盯着我的/不需要被人认识的/能早早回家的/能睡个安稳觉的/每天都有一点自己的时间的/跟熟人散散步的/关起门就能好好吃饭的/醒来先发一会儿呆的/不用经常离家的/偶尔有人上门说话的/只操心一家人的/不必争强好胜的": "where no one watches me/where no one needs to know me/where I get home early/where I sleep soundly/with a bit of time to myself each day/of strolls with old friends/of quiet meals behind closed doors/where I wake slowly/where I rarely leave home/with the odd friend dropping by/caring only for my family/with nothing to prove", "想快点长大，好{}，也能{}": "I want to grow up fast so I can {} and {}", "自己决定去哪里/和大人一样把东西带回家/一个人走一段熟悉的路/有力气照顾家里人/看懂大人的事/自己挑一天做什么/把喜欢的东西做出来/知道那些地方在哪儿/和认识的人一起出远门/学会家里大人会做的事/听懂大人经常说的话/不用什么事都请大人帮忙": "decide where I go/bring things home like grown-ups/walk a familiar road alone/take care of my family/understand grown-up things/choose what I do each day/make the things I love/know where those places are/go far with people I know/learn what the grown-ups do/understand what grown-ups say/stop needing help for everything", "把学会的事情教给朋友/看看家外面的地方/帮上一点忙/给家里人做个东西/少让大人担心/说清楚我想要什么/和家里人换着做活/照顾年纪更小的孩子/把今天没做完的事做完/跑到平时去不了的地方": "teach my friends what I learn/see the world outside home/help out a little/make something for my family/make the grown-ups worry less/say what I want clearly/share chores with my family/look after the little ones/finish what I didn't today/run to places I can't go now", "想和{}一起{}，最好不用马上回家": "I want to {1} with {0}, and not go home yet", "好朋友/家里年纪差不多的人/那个总在门外等我的人/邻居家的孩子/愿意听我说话的朋友/家里大一点的孩子/很久没一起出去的人/前两天新认识的孩子": "my best friend/the kids my age at home/the one always waiting outside/the neighbor's kid/the friend who listens to me/the older kids at home/someone I haven't played with in ages/the kid I just met", "找一些没见过的小东西/在屋外玩到累/比一比谁走得更远/试着做个能玩的东西/看一会儿天上的云/看看水边有什么/把我知道的路走一遍/爬到能望远的地方/听完一个长故事/把昨天的游戏接着玩/想个新玩法/学会一件有意思的小事": "find little things I've never seen/play outside till I'm tired/see who can walk farther/make something to play with/watch the clouds/see what's by the water/walk all the paths I know/climb somewhere high/hear a long story to the end/finish yesterday's game/invent a new game/learn a fun little trick", "想把{}学明白，再试着{}": "I want to really learn {}, then try to {}", "用工具把东西修好/把照片拍清楚/写一封合适的信/把账算得清清楚楚/自己做点小发明/把计划画在纸上/说另一门语言/弄懂一台常用的机器/记住来回的路线/把自己会的手艺教给别人/把一天的时间用得好一点/把一次谈话讲明白/把零散的东西整理成册/把该考的那门试准备好": "fixing things with tools/taking sharp photos/writing a proper letter/keeping clear accounts/inventing little gadgets/drawing up plans/another language/how a common machine works/the routes there and back/teaching my craft/making better use of my day/explaining myself in a talk/organizing scattered things/the exam I need to pass", "做一件能真的用上的东西/给孩子当一次帮手/去试试一直想做的工作/把成果送给一直帮我的人/在家里腾出一点时间/带家人去看点不同的东西/帮朋友把麻烦解开/让家里人用得方便些/换个地方也能继续学/给自己找一个能长久做下去的活/做点曾经觉得太难的事/把原来没做好的东西重做一遍/给家人留下一份记录/照顾自己的生活": "make something truly useful/be a helper for a child/try the job I've always wanted/give the result to someone who helped me/free up some time at home/show my family something different/solve a friend's problem/make life easier for my family/keep learning wherever I go/find work I can keep for life/do something I thought too hard/redo what I got wrong/leave a record for my family/take care of myself", "想亲眼看到{}，那时候我想{}": "I want to see {} with my own eyes. Then I'll {}", "孩子拿到第一份工钱/全家拍成一张合照/在外的人回到同一张饭桌/最早的那位朋友来做客/家里的小孩能自己做主/攒的钱终于够用/终于住进一直想要的家/自己做的小东西被人用上/从前见过的路变得好走/孩子能上自己想去的学校/家里的债全部还掉/家人不用挤在一处住": "my child's first paycheck/the whole family in one photo/everyone back at one table/my oldest friend come to visit/the kids make their own choices/my savings finally enough/us move into the home I wanted/something I made in use/the old roads made easy/my child at the school they want/our debts all paid/the family not crammed together", "请家里人吃顿好饭/把这事告诉老朋友/好好休息一天/给自己放个假/把这些年的事记录下来/回老家看看/把曾经想说的话说出来/带上家里人去一次远一点的地方/告诉孩子我也等了很久/把这一天过得普通一点/留一件能记住它的东西": "treat the family to a good meal/tell my old friends/take a whole day off/give myself a holiday/write down these years/go back home for a visit/say what I always meant to/take the family somewhere far/tell the kids I waited long too/make that day an ordinary one/keep something to remember it", "趁还有力气，想{}，再{}": "While I still can, I want to {} and {}", "把旧住处认一遍/见见多年没见的朋友/回一趟小时候的地方/把手上没收尾的东西做好/给家人说说从前的事/告诉孩子东西都放在哪里/给爱人认真做一次饭/教会一个愿意接过这门手艺的人/把家里的事理清楚/独自走完一段熟悉的路/把没说过的事讲出来/试着做一件年轻时想做的事": "see my old home once more/see friends I haven't seen in years/visit where I grew up/finish what I left undone/tell my family about the old days/show the kids where things are kept/cook a proper meal for my love/teach my craft to someone willing/put family affairs in order/walk a familiar road alone/say what I never said/try something I dreamed of when young", "和家里人吃顿平常的饭/坐一会儿晒太阳/告诉亲人不用替我担心/把该留的东西交给后辈/去一个惦记很久的地方/把以前讲到一半的故事讲完/看看还记得我的是谁/回到自己习惯的住处/在熟人身边坐一坐/等家里最小的孩子再大一点/睡个安稳觉": "share an ordinary meal with family/sit a while in the sun/tell my family not to worry/hand down what should be kept/visit a place I've long missed/finish a story I left half-told/see who still remembers me/go back to my own home/sit among familiar faces/wait till the youngest grows a bit/get a good night's sleep", "希望能吃饱饭": "I hope to eat my fill", "希望家里人都能吃饱饭": "I hope my whole family gets enough to eat", "希望明天也有饭吃": "I hope there's food tomorrow too", "想好好吃一顿热饭": "I want a good hot meal", "希望能赚大钱": "I hope to make big money", "想攒够钱，让家里人过得好一点": "I want to save enough to give my family a better life", "希望手头别再缺钱": "I hope I'm never short of money again", "想还清欠的钱": "I want to pay off my debts", "希望自己的病能早点好": "I hope my illness gets better soon", "希望生病时看得起病": "I hope I can afford a doctor when I'm sick", "希望身体能好起来": "I hope my health comes back", "希望下次生病也买得起药": "I hope I can afford medicine next time I'm sick", "想一直和爱人在一起": "I want to be with my love forever", "希望父母长命百岁": "I hope my parents live to a hundred", "希望孩子别死在我前面": "I hope my children don't die before me", "希望自己能长生不老": "I wish I could live forever", "希望家人一直平安": "I hope my family stays safe", "想再玩一会儿才回家": "I want to play a bit longer before going home", "想快点长大": "I want to grow up fast", "希望明天还能和朋友一起玩": "I hope I can play with my friends again tomorrow", "希望身体早点好/希望头别再疼/想睡一晚不咳嗽/希望伤口早点长好/想好好睡一觉": "I hope my body heals soon/I hope my head stops hurting/I want one night without coughing/I hope my wound heals soon/I want a good night's sleep", "希望看得起病/希望能买得起药/想找个大夫看病/希望家里人看得起病": "I hope I can afford a doctor/I hope I can afford medicine/I want to find a doctor/I hope my family can afford a doctor", "想和家里人一直在一起/想和家人多见几面/想和家里人吃顿饭/想天天都能见到家人": "I want to stay with my family always/I want to see my family more/I want a meal with my family/I want to see my family every day", "希望父母一直平安/希望家里人都好好的/希望家里人少生病/希望家人都长寿": "I hope my parents stay safe/I hope my family is well/I hope my family gets sick less/I hope my family lives long", "希望自己能多活几年/还想多看几年家里人/希望自己活得久一点/还想多过几个年头": "I hope to live a few more years/I want a few more years with my family/I hope to live a little longer/I want to see a few more New Years", "想吃饱饭/想吃一顿热饭/希望家里别挨饿/希望天天有饭吃/想给家里人留点吃的": "I want to eat my fill/I want a hot meal/I hope my family won't go hungry/I hope there's food every day/I want to save some food for my family", "想找个避雨的地方/想有个能睡觉的地方/想住得暖和一点/希望屋里别漏雨/想找个挡风的地方": "I want a place out of the rain/I want somewhere to sleep/I want a warmer place to live/I hope the roof stops leaking/I want shelter from the wind", "想去看看山的那一边/想再看看日出/想去河边走一趟/想看看从没去过的地方/想见见许久没见的人": "I want to see the other side of the mountain/I want to see the sunrise again/I want to walk down to the river/I want to see somewhere new/I want to see someone I've long missed", "想多挣点钱/想还清家里的欠账/希望能攒下一点钱/想花钱买些好吃的": "I want to earn more/I want to pay off the family's debts/I hope to save a little money/I want to buy something tasty", "想把手里的活做熟/想学会做一件东西/想学会修东西/想学一门好用的手艺": "I want to master my work/I want to learn to make something/I want to learn to fix things/I want to learn a useful trade", "想跑得快一点/想身上更有力气/想走远些也不累/想搬得动家里的重东西": "I want to run faster/I want to be stronger/I want to walk far without tiring/I want to lift the heavy things at home", "想早点回家/想回去看看老家/想回去见见家里人/想再走一遍回家的路": "I want to go home soon/I want to visit my hometown/I want to go back and see my family/I want to walk the road home again", "想把眼前这件事弄懂/想记住今天学的东西/想学会写自己的名字/想有人教我一件新事": "I want to understand this/I want to remember what I learned today/I want to learn to write my name/I want someone to teach me something new", "希望有人夸我做得好/想让家里人为我高兴/希望别人记得我的名字/想让人看看我做的东西": "I hope someone says I did well/I want to make my family proud/I hope people remember my name/I want people to see what I made", "想清静一会儿/想过几天安稳日子/希望家里能安静些/想歇一歇": "I want a moment of peace/I want a few quiet days/I hope it's quieter at home/I want a rest", "想快点长高/希望自己早点长大/想长到和家里人一样高/想快些长成大人": "I want to grow taller fast/I hope I grow up soon/I want to be as tall as my family/I want to be a grown-up soon", "想和朋友再玩一会儿/想明天还出去玩/想在外面多待一会儿/想再听一个故事": "I want to play with friends a bit longer/I want to go out and play tomorrow/I want to stay outside longer/I want one more story", "退烧/少咳几声/睡一整晚/不再头疼/让伤口长好/吃得下饭/不再胸闷/自己走出门/缓过这场病/歇到不难受/早一点痊愈/少疼一会儿/睡醒有力气/早点好起来/不再肚子疼/吃饭不用忍疼/自己下床/少受些病痛": "break this fever/cough less/sleep the whole night/be free of headaches/let my wound heal/keep food down/breathe easy again/walk out the door myself/get through this illness/rest until it stops hurting/recover sooner/hurt a little less/wake up with strength/get better soon/be rid of this stomachache/eat without pain/get out of bed myself/suffer a little less", "买得起药/早些看上病/攒够看病钱/请到一位大夫/买齐要吃的药/带家人去看病/让大夫看看伤口/把诊费攒齐/找到能看病的人/弄明白哪里疼/请人来看一眼/让大夫看看发烧/让大夫检查腿伤/求到能止疼的药/请人帮忙包扎/多攒一次药钱/问到治病的办法/少为药钱发愁": "afford medicine/see a doctor sooner/save enough for a doctor/find a doctor/get all my medicine/take family to a doctor/have my wound looked at/save up the fee/find someone who can heal/find out what hurts/get someone to take a look/have my fever checked/have my leg looked at/get something for the pain/get my wound dressed/save for one more round of medicine/learn how to cure it/worry less about medicine costs", "跟家人一起吃饭/陪亲人晒太阳/和家人多说会儿话/常跟家人见面/和爱人多待一会儿/和亲人走同一条路/和亲人住得近一些/跟家人一起看日落/陪家人吃顿晚饭/每天都见到家人/多陪家里老人/和爱人坐一会儿/和家人再走一段路/跟家人听一场雨/和亲人多聚几回/和家里人过冬/陪着家人醒来/留在家人身边": "eat with my family/sit in the sun with family/talk longer with family/see family often/spend more time with my love/walk the same road as family/live closer to family/watch the sunset with family/have dinner with family/see family every day/spend more time with the elders/sit with my love a while/walk a bit more with family/listen to the rain with family/gather with family more often/spend winter with family/wake up beside my family/stay by my family's side", "看见父母健健康康/让家里人少生病/等到母亲身体好转/看着家里人平安/让父亲少受点苦/听到亲人平安的消息/看见家人精神好些/知道亲人每天都好/等到家人身体好起来/见到父母长寿/看见亲人一直好好的/等到祖辈身体好些/让家人出门都平安/知道在外的亲人无事/看家里老人多活几年/让亲人睡得安稳些/看家里人少病几回/知道家里一切都好": "see my parents healthy/keep my family from illness/see Mother get better/see my family safe/spare Father some hardship/hear my family is safe/see my family in better spirits/know my family is well each day/see my family recover/see my parents live long/see my family stay well/see my grandparents grow stronger/keep my family safe on the road/know family abroad are fine/see the elders live longer/help my family sleep soundly/see my family sick less often/know all is well at home", "多活几个年头/多看几次花开/多过几个春天/再活一个冬天/多在世上待几年/活到下次家里团聚/长久陪着家里人/再看几年日出/再看看以后会怎样/活得久一点/在世上多留一阵子/再过一次生日/活到来年暖和/再过几轮寒暑/看到晚辈变老/多陪家人几年/再熬过几场寒冬/多活些日子": "live a few more years/see the flowers bloom again/see a few more springs/live one more winter/stay in this world a while longer/live to the next family reunion/stay with my family long/see a few more sunrises/see what comes next/live a little longer/linger in this world/have one more birthday/live to see the warm days/see a few more seasons/see the young ones grow old/spend a few more years with family/get through a few more winters/live a few more days", "天天有热饭吃/吃到一口热汤/给家里留点吃的/吃一顿饱饭/晚上少挨些饿/留下明天的干粮/让家人吃饱一点/分到一碗吃的/早上有东西吃/吃饱再去干活/多留一点吃食/吃一口刚做好的饭/少有几天饿肚子/给亲人留半碗饭/找到能果腹的东西/让家里都有饭吃/留下一顿饭的粮/喝到一碗热粥": "have a hot meal every day/have a sip of hot soup/save some food for home/eat my fill/go to bed less hungry/keep rations for tomorrow/feed my family better/get a bowl of food/have something for breakfast/eat well before working/save a bit more food/taste a freshly cooked meal/go hungry fewer days/save half a bowl for family/find something to fill my belly/see everyone at home fed/keep grain for one more meal/have a bowl of hot porridge", "找个地方挡风/找到干燥的住处/把漏雨处补上/住在不积水的地方/找到暖和的落脚处/找个地方躲雨/有个挡雪的屋顶/睡在背风的角落/找到安稳的住处/住到能生火的地方/晚上有个避寒的地方/找到不淋雨的住处/住得离水近一些/有一处能歇脚的地方/搭起一间不漏雨的屋/给家里找个新住处/今晚有地方睡觉/在暖和的屋里过夜": "find shelter from the wind/find a dry place to live/patch the leaky roof/live where water won't pool/find a warm place to stay/find cover from the rain/have a roof against the snow/sleep in a sheltered corner/find a safe home/live where I can light a fire/have a warm place at night/find a home that stays dry/live nearer to water/have a place to rest my feet/build a hut that doesn't leak/find the family a new home/have somewhere to sleep tonight/spend the night in a warm room", "再看一场日落/去山脚走一趟/看看山的那头/再看看河水涨起/见见久未见的人/到河对岸看看/看一回满天星/走到林子尽头/去水边坐坐/去看一次下雪/看看没见过的地方/看看河流到哪里/走到远处的山口/在天亮前看星星/看看远处的灯火/去看看第一次见的海/跟着候鸟走一段/去看春天的花": "watch one more sunset/walk to the foot of the hill/see beyond the mountain/see the river rise again/see someone I've long missed/see the far bank of the river/see a sky full of stars/walk to the edge of the woods/sit by the water/see the snow fall once/see somewhere new/see where the river goes/reach the far mountain pass/watch the stars before dawn/see the distant lights/see the sea for the first time/follow the birds a while/see the spring flowers", "攒下几枚钱/还上一笔欠账/多挣些钱/少为钱发愁/存下一点余钱/挣够一顿饭的钱/给家里添些钱/攒够修屋的钱/挣到买衣服的钱/卖掉手里的货/挣够看病的钱/手上能留些钱/把借来的钱还清/攒点回家的钱/挣些买粮的钱/凑够买工具的钱/攒些钱留着急用/多挣一份工钱": "save a few coins/pay off a debt/earn more money/worry less about money/save a little extra/earn enough for a meal/bring home some money/save enough to fix the house/earn enough for clothes/sell my goods/earn enough for a doctor/keep some money in hand/repay what I borrowed/save money to go home/earn money for grain/scrape together money for tools/save some for emergencies/earn an extra day's wage", "学会修小东西/把手里的活做熟/把针线活做好/学会照顾家人/做出结实的物件/学会把东西收好/做一件像样的东西/把这门手艺练好/把做坏的地方修好/学会补破衣服/把天天做的活做好/把手上的东西做完/把活做得整齐些/学会做几样饭菜/做出能用很久的东西/少在干活时出错/记住做活的窍门/学到一门手艺": "fix small things/master my work/sew neatly/care for my family/make sturdy things/keep things tidy/make something decent/perfect this craft/repair what I broke/mend torn clothes/do my daily work well/finish what I'm making/work more neatly/cook a few dishes/make things that last/make fewer mistakes/remember the tricks of the trade/learn a trade", "搬动家里的重物/比昨天多走一段/走完坡路也不累/跑起来轻快些/干活时更有力气/爬到坡顶/自己提动水桶/走远一点不歇脚/走到河边不喘气/抬得动手边的东西/走路更稳当些/多跑几步也不累/把东西扛回家/站得久一点/走得比从前远/跑完门前那条路/帮家里搬重物/比从前更有力气": "move the heavy things at home/walk farther than yesterday/climb a slope without tiring/run more lightly/have more strength for work/reach the top of the hill/carry the water bucket myself/walk far without resting/reach the river without panting/lift what's at hand/walk more steadily/run a bit without tiring/carry things home/stand a little longer/walk farther than before/run the whole road outside/help move heavy things at home/be stronger than before", "回老家看看/再走一次回家的路/见到在家等我的人/回去看看旧住处/回到小时候的地方/早点回到家里/找到回家的路/走到家门口/回家见见家人/回到以前住的地方/回去坐在老家门口/在旧住处睡一晚/回家看看门前的路/走回熟悉的路口/回去看看老屋/回家吃一顿晚饭/回去看看从前的邻居/到家里歇一歇": "visit my hometown/walk the road home again/see who's waiting for me at home/see my old home/go back to where I grew up/get home soon/find the way home/reach my front door/go home and see my family/return to where I used to live/sit at my old front door/sleep one night in my old home/see the road outside home/walk back to the familiar crossroads/see the old house/go home for dinner/see the old neighbors/rest at home a while", "弄懂眼前的事/记住今天学的事/有人教我写字/学会认自己的名字/学会算一笔小账/把不懂的地方问清/弄明白一条新规矩/看懂眼前的字/学会写几句话/听懂别人讲的话/记住一段新故事/看懂一封信/学会自己记事/知道这件事怎么办/学会读一个新字/把事情想清楚/看懂手里的书/学会写自己的名字": "understand this/remember today's lesson/have someone teach me to write/learn to read my name/learn to do a small sum/ask about what I don't get/understand a new rule/read the words in front of me/learn to write a few lines/understand what people say/remember a new story/read a letter/learn to keep notes/know how to handle this/learn a new word/think things through/understand my book/learn to write my name", "听人夸我两句/让家里人为我高兴/把做好的东西给人看/让人记住我的名字/让别人看看我做的活/听到一句做得好/让人知道我能做好/让家人夸我一句/让身边的人看得起我/有人来看我做的东西/让别人相信我的本事/让人听我说几句/让自己的作品被人看见/把做的东西送给熟人/有个人记得我/让家人知道我做成了/让同伴认可我/有人愿意听我的故事": "hear some praise/make my family proud/show people what I made/have people remember my name/let others see my work/hear someone say well done/show I can do it well/hear my family praise me/earn respect from those around me/have someone come see my work/make people trust my skill/have people hear me out/get my work seen/give my work to friends/have someone remember me/let my family know I did it/win my friends' approval/find someone to hear my story", "清静一小会儿/安稳地歇几天/少听几句争吵/睡个踏实觉/找个安静处坐坐/安安静静吃顿饭/少受一点打扰/安静坐一会儿/过个安静的晚上/在门口晒晒太阳/安稳地过几天/歇到心里踏实/独自在外面坐坐/在没有吵闹的地方睡觉/让家里安静些/好好过一天/在安静处待一会儿/歇一口气": "have a moment's peace/rest a few calm days/hear less quarreling/sleep soundly/find a quiet spot to sit/eat a meal in peace/be disturbed less/sit quietly a while/have a quiet evening/sun myself by the door/have a few calm days/rest until I feel at ease/sit outside alone/sleep somewhere without noise/make home quieter/have a good day/stay somewhere quiet a while/catch my breath", "长高一点/早点长大/长到够得着门框/长到和家人一样高/长大些帮家里干活/长高到看见窗外/早点穿上大人的衣服/长得比现在高/长到自己能搬东西/明年再高一点/快些长成大人/长高到够得着树枝/长大了自己出门/长到能照顾家里人/再长高一截/长得像哥哥一样高/长高到看见墙外/长到能干大人的活": "grow a little taller/grow up sooner/reach the doorframe/be as tall as my family/grow up and help at home/see out the window/wear grown-up clothes soon/be taller than now/grow strong enough to carry things/be a bit taller next year/become a grown-up soon/reach the tree branches/grow up and go out alone/grow up to care for my family/grow a good bit taller/be as tall as my big brother/see over the wall/grow up to do grown-up work", "和朋友多玩一会儿/再听一个故事/多在外头待一会儿/明天出去玩/在屋外再跑一圈/和同伴去河边玩/跟朋友看星星/玩到天快黑/捡几块好看的石头/和朋友一起跑/去树下玩一会儿/做一个小玩意/听家里人讲故事/再玩一次刚才的游戏/和朋友躲一场小雨/去找朋友一起玩/和同伴去看小鸟/在门外玩到吃饭": "play with friends a bit longer/hear one more story/stay outside a while longer/go out and play tomorrow/run one more lap outside/play by the river with friends/watch the stars with friends/play until almost dark/pick up some pretty stones/run with friends/play under the tree/make a little toy/hear family stories/play that game again/shelter from a shower with friends/go find friends to play/watch birds with friends/play outside till dinner", "想/盼着/希望能/只想/就想/愿能/但愿能": "I want to/I long to/I hope to/I just want to/All I want is to/May I/If only I could", "希望长大以后不用再被人管着/想骑一匹最快的马跑到很远的地方/希望父亲能多看我一眼/想知道城墙外面是什么样子": "I hope no one bosses me around when I grow up/I want to ride the fastest horse far away/I hope Father notices me more/I want to know what's beyond the city walls", "希望身边的人都是真心跟着我的/希望第一次做的大决定不会错/想证明自己配得上这个位置/希望能睡一个不用提防人的觉": "I hope those around me truly follow me/I hope my first big decision is right/I want to prove I deserve this place/I hope to sleep without watching my back", "希望这几年风调雨顺，粮仓都是满的/希望打下的基业能稳稳传下去/希望国库别再亏空了/希望边境能安静几年/希望这一仗能赢": "I hope for good harvests and full granaries/I hope what I built will last/I hope the treasury stops running dry/I hope the borders stay quiet a few years/I hope we win this battle", "希望继承的人比我做得好/希望史书上别把我写得太坏/想在闭眼前看到天下太平/希望儿孙们别为了这把椅子反目": "I hope my successor does better than me/I hope history won't paint me too badly/I want to see peace before I die/I hope my heirs won't fight over the throne", "想有一把真正的剑/希望长大后跑得比所有人都快/想学会骑马射箭/希望能像故事里的英雄一样": "I want a real sword/I hope to outrun everyone when I grow up/I want to learn to ride and shoot/I hope to be like the heroes in stories", "希望第一次上阵能活着回来/希望能遇到一个肯重用我的人/想带一支真正属于自己的兵/希望这次的功劳别被别人抢走": "I hope to survive my first battle/I hope to find someone who'll trust me/I want troops of my own/I hope no one steals the credit this time", "希望这场战争能胜利/希望跟着我的兄弟们都能活着回家/希望粮草能按时送到/希望天气别坏了这次行军": "I hope we win this war/I hope my men all make it home/I hope supplies arrive on time/I hope the weather won't ruin this march", "希望以后不要再打仗了/想回老家种几亩地/希望我带过的兵都有个好结局/想睡一个不被号角吵醒的觉": "I hope there's no more war/I want to go home and farm a little land/I hope my soldiers all end well/I want to sleep without bugle calls", "希望先生明天别抽查背书/想把家里的书都读完/希望能考个好名次让家里高兴": "I hope the teacher won't test my recitation tomorrow/I want to read every book at home/I hope to rank well and make my family happy", "希望这次考试能中/希望有人能看懂我写的文章/想找到一个值得辅佐的人/希望能留在都城做事": "I hope I pass this exam/I hope someone understands my writing/I want to find someone worth serving/I hope to work in the capital", "希望上面能听进去我的建议/希望这项新法能推行下去/希望把手头这堆事办妥再休息/希望百姓今年的日子好过一点": "I hope those above heed my advice/I hope this new law takes hold/I hope to finish this pile of work before resting/I hope the people have an easier year", "希望能告老还乡，安安静静过几年/希望后来的人别把我的心血推翻/希望我辅佐的人能善终": "I hope to retire home and live quietly/I hope those after me won't undo my work/I hope the one I served dies in peace", "想知道人死了以后会去哪里/希望村里生病的人都能好起来/想知道天上到底有什么": "I want to know where people go after death/I hope the sick in my village get well/I want to know what's up in the sky", "希望能找到心里那个问题的答案/希望有人愿意听我说话/希望自己的心能再静一点/想离开家去找真正的道理": "I hope to find the answer to the question in my heart/I hope someone will listen to me/I hope my mind grows calmer/I want to leave home to seek the truth", "希望追随我的人不要因为我受苦/希望世上少一些仇恨/希望我说的道理能传得更远/希望今天能多帮几个人": "I hope my followers won't suffer for me/I hope the world has less hatred/I hope my teachings spread farther/I hope to help a few more people today", "希望我走后，大家还能彼此善待/希望这些年说的话没有被误解/想平静地走完最后一段路": "I hope people stay kind to each other after I'm gone/I hope my words haven't been misunderstood/I want to walk the last stretch in peace", "想知道星星为什么不会掉下来/希望能有一间自己的小实验室/想把家里的钟拆开看看/希望有人能回答我所有的为什么": "I want to know why the stars don't fall/I hope to have a little lab of my own/I want to take apart the clock at home/I hope someone can answer all my whys", "希望这次的计算没有出错/希望能找到一个肯带我的老师/希望研究的钱能批下来/希望能进最好的学校": "I hope this calculation has no errors/I hope to find a teacher who'll take me on/I hope my research funding gets approved/I hope to get into the best school", "希望这个实验能成功/希望有人能理解我的理论/希望再多给我几年，把这个问题想清楚/希望明天观测是个晴天": "I hope this experiment works/I hope someone understands my theory/I hope for a few more years to work this out/I hope tomorrow is clear for observing", "希望学生们能接着做下去/希望后人能证明我是对的/想在走之前看到那个问题的答案": "I hope my students carry on the work/I hope the future proves me right/I want to see that answer before I go", "想知道为什么大人总说不出道理/希望有人能回答我所有的问题/想知道世界最开始是什么样子": "I want to know why grown-ups can't explain things/I hope someone can answer all my questions/I want to know how the world began", "希望能想通那个困扰我很久的问题/希望遇到一个能辩论到天亮的人/想把心里的想法都写下来": "I hope to solve the problem that's haunted me/I hope to meet someone to debate till dawn/I want to write down all my thoughts", "希望学生们学会自己思考，而不是只会背/希望我的书能有人读懂/希望能安安静静地想事情，没人打扰": "I hope my students learn to think, not just memorize/I hope someone truly understands my books/I hope to think in peace, undisturbed", "希望我留下的东西对后人有用/想再和老朋友争论一次/希望死亡没有我想的那么可怕": "I hope what I leave behind helps others/I want to argue with an old friend once more/I hope death isn't as scary as I think", "想要一盒颜色更多的颜料/希望大人别再说画画没出息/想把看到的东西都画下来": "I want a paint box with more colors/I hope grown-ups stop saying painting is useless/I want to paint everything I see", "希望能卖出第一件作品/希望有人能看懂我画的东西/想住到一个光线更好的地方/希望房租能晚几天交": "I hope to sell my first work/I hope someone gets what I paint/I want a place with better light/I hope the rent can wait a few days", "希望这件作品能按时完成/希望能画出心里那种颜色/希望别再被人催着交活了/希望能有一间宽敞的工作室": "I hope this piece is done on time/I hope to paint the color in my mind/I hope no one rushes me for work again/I hope for a roomy studio", "希望手还能再稳几年/希望我的作品能被好好保存/想再完成最后一件作品": "I hope my hands stay steady a few more years/I hope my works are well preserved/I want to finish one last piece", "想要一件属于自己的乐器/希望练琴的时候没人叫我去干活/想在很多人面前表演一次": "I want an instrument of my own/I hope no one calls me to chores while I practice/I want to perform before a big crowd", "希望第一次登台不要出错/希望能写出一首大家都会哼的曲子/希望能被一个好剧院看中": "I hope my first time on stage goes right/I hope to write a tune everyone hums/I hope a good theater notices me", "希望今晚的演出座无虚席/希望耳朵和嗓子能一直这么好/希望这首新作能顺利完成/希望能有一段不用赶场的日子": "I hope tonight's show sells out/I hope my ears and voice stay this good/I hope this new piece comes together/I hope for a stretch without rushing between shows", "希望还能再登台一次/希望年轻人还愿意听我的音乐/想把没写完的曲子写完": "I hope to take the stage once more/I hope young people still listen to my music/I want to finish my unfinished piece", "想把所有的书都读一遍/希望能写出一个大家都爱听的故事/想有一支好用的笔": "I want to read every book there is/I hope to write a story everyone loves/I want a good pen", "希望第一本书能出版/希望这次稿子别被退回来/希望能靠写字养活自己": "I hope my first book gets published/I hope this manuscript isn't rejected/I hope to make a living by writing", "希望这本书能顺利写完/希望读者能读懂我真正想说的/希望能找到一个安静的地方写作/希望今天能写满十页": "I hope this book gets finished/I hope readers get what I really mean/I hope to find a quiet place to write/I hope to fill ten pages today", "希望最后这本书能写完/希望我的书以后还会有人读/想把这一生的经历都写下来": "I hope to finish this last book/I hope people still read my books someday/I want to write down my whole life", "想要一双真正的运动鞋/希望每天都能玩到天黑再回家/希望长大能进最好的队伍/想跑得比所有人都快": "I want real sports shoes/I hope to play outside till dark every day/I hope to join the best team someday/I want to run faster than everyone", "希望能被选进国家队/希望这次比赛能拿冠军/希望千万别受伤": "I hope to make the national team/I hope to win this championship/I hope I don't get hurt", "希望这次比赛能拿冠军/希望伤能快点好/希望状态再保持几年/希望能打破那个纪录": "I hope to win this championship/I hope my injury heals fast/I hope to stay in form a few more years/I hope to break that record", "希望膝盖别再疼了/希望我的纪录能多保持几年/想教孩子们运动": "I hope my knees stop hurting/I hope my record stands a few more years/I want to coach kids in sports", "想在镜子前演给全家人看/希望长大能上电影/想去城里看一场真正的演出": "I want to act for my family in front of the mirror/I hope to be in movies someday/I want to see a real show in the city", "希望能拿到第一个角色/希望这次试镜能通过/希望导演能记住我的名字": "I hope to land my first role/I hope I pass this audition/I hope the director remembers my name", "希望这部电影能大卖/希望能演一个真正有分量的角色/希望能休息一阵子，走在街上没人认出我/希望别人记住的是角色而不是我的花边新闻": "I hope this movie is a hit/I hope to play a role that really matters/I hope to rest a while and walk unrecognized/I hope people remember my roles, not my gossip", "希望观众还记得我/想再演一次自己真正喜欢的角色/希望能安静地生活，不被打扰": "I hope audiences still remember me/I want to play a role I truly love once more/I hope to live quietly, undisturbed", "想知道海的那边是什么/希望有一天能离开这个小地方/想要一张世界地图": "I want to know what's across the sea/I hope to leave this small town someday/I want a map of the world", "希望能找到愿意资助我的人/希望这次出发天气晴朗/希望能去一个还没人去过的地方": "I hope to find someone to fund me/I hope the weather is clear when we set out/I hope to go where no one has been", "希望这次能平安回来/希望补给能撑到目的地/希望能找到那条传说中的路/希望同伴们别失去信心": "I hope to come back safe this time/I hope supplies last to the end/I hope to find that legendary route/I hope my companions don't lose heart", "希望还能再出发一次/想把走过的路都画成地图留下/希望家人原谅我常年不在家": "I hope to set out once more/I want to map every road I've traveled/I hope my family forgives my years away", "想攒够钱买下橱窗里那样东西/希望家里不用再为钱发愁/想自己做点小买卖": "I want to save up for that thing in the shop window/I hope my family stops worrying about money/I want to start a little business", "希望第一笔生意能赚钱/希望能借到起步的钱/希望合伙人靠得住": "I hope my first deal makes money/I hope to borrow enough to start/I hope my partner is reliable", "希望这笔大买卖能谈成/希望公司能撑过这一年/希望能多点时间陪家人/希望下一季的账面好看一点": "I hope this big deal goes through/I hope the company survives the year/I hope for more time with my family/I hope next quarter's books look better", "希望留下的产业别被败光/想把钱花在真正有用的地方/希望儿女们不只惦记着我的钱": "I hope my heirs don't squander the business/I want to spend money where it really helps/I hope my children care about more than my money", "想快点长大/希望每天都有好吃的/希望明天是个晴天": "I want to grow up fast/I hope for tasty food every day/I hope tomorrow is sunny", "希望能找到自己真正想做的事/希望有人相信我/希望这次能成功": "I hope to find what I truly want to do/I hope someone believes in me/I hope it works this time", "希望手头的事能顺利完成/希望家人平安/希望能被更多人记住": "I hope my work goes well/I hope my family stays safe/I hope more people remember me", "希望能活得再久一点/希望这一生没有白过/想回小时候住的地方看看": "I hope to live a little longer/I hope my life wasn't wasted/I want to see my childhood home again", "想把看过的电影再看一遍/想知道银幕上的人是怎么动起来的/想把脑子里的故事演给大家看": "I want to watch my favorite films again/I want to know how people on screen move/I want to act out the stories in my head", "希望能进片场当上助理/希望有人肯让我拍第一部片子/希望写的剧本能被看中": "I hope to get on set as an assistant/I hope someone lets me make my first film/I hope my script gets picked", "希望这部片子能按我想的样子拍完/希望投资方别再改我的剧本/希望明天的天气适合拍外景/希望观众能看懂这部电影": "I hope this film comes out the way I see it/I hope the investors stop changing my script/I hope tomorrow's weather suits the location shoot/I hope audiences understand this film", "希望还能再拍一部/希望我的电影以后还有人看/想把脑子里最后那个故事拍出来": "I hope to make one more film/I hope people still watch my films someday/I want to film the last story in my head", "想成为一名画家/希望自己的画能入选展览/希望能靠画画养活自己": "I want to be a painter/I hope my paintings get into an exhibition/I hope to make a living painting", "{}{}": "{} {}"};
 Object.assign(I18N.en.words,{"希望能吃饱饭": "I hope to eat my fill", "希望家里人都能吃饱饭": "I hope my whole family gets enough to eat", "希望明天也有饭吃": "I hope there's food tomorrow too", "想好好吃一顿热饭": "I want a good hot meal", "希望能赚大钱": "I hope to make big money", "想攒够钱，让家里人过得好一点": "I want to save enough to give my family a better life", "希望手头别再缺钱": "I hope I'm never short of money again", "想还清欠的钱": "I want to pay off my debts", "希望自己的病能早点好": "I hope my illness gets better soon", "希望生病时看得起病": "I hope I can afford a doctor when I'm sick", "希望身体能好起来": "I hope my health comes back", "希望下次生病也买得起药": "I hope I can afford medicine next time I'm sick", "想一直和爱人在一起": "I want to be with my love forever", "希望父母长命百岁": "I hope my parents live to a hundred", "希望孩子别死在我前面": "I hope my children don't die before me", "希望自己能长生不老": "I wish I could live forever", "希望家人一直平安": "I hope my family stays safe", "想再玩一会儿才回家": "I want to play a bit longer before going home", "想快点长大": "I want to grow up fast", "希望明天还能和朋友一起玩": "I hope I can play with my friends again tomorrow", "希望身体早点好": "I hope my body heals soon", "希望头别再疼": "I hope my head stops hurting", "想睡一晚不咳嗽": "I want one night without coughing", "希望伤口早点长好": "I hope my wound heals soon", "想好好睡一觉": "I want a good night's sleep", "希望看得起病": "I hope I can afford a doctor", "希望能买得起药": "I hope I can afford medicine", "想找个大夫看病": "I want to find a doctor", "希望家里人看得起病": "I hope my family can afford a doctor", "想和家里人一直在一起": "I want to stay with my family always", "想和家人多见几面": "I want to see my family more", "想和家里人吃顿饭": "I want a meal with my family", "想天天都能见到家人": "I want to see my family every day", "希望父母一直平安": "I hope my parents stay safe", "希望家里人都好好的": "I hope my family is well", "希望家里人少生病": "I hope my family gets sick less", "希望家人都长寿": "I hope my family lives long", "希望自己能多活几年": "I hope to live a few more years", "还想多看几年家里人": "I want a few more years with my family", "希望自己活得久一点": "I hope to live a little longer", "还想多过几个年头": "I want to see a few more New Years", "想吃饱饭": "I want to eat my fill", "想吃一顿热饭": "I want a hot meal", "希望家里别挨饿": "I hope my family won't go hungry", "希望天天有饭吃": "I hope there's food every day", "想给家里人留点吃的": "I want to save some food for my family", "想找个避雨的地方": "I want a place out of the rain", "想有个能睡觉的地方": "I want somewhere to sleep", "想住得暖和一点": "I want a warmer place to live", "希望屋里别漏雨": "I hope the roof stops leaking", "想找个挡风的地方": "I want shelter from the wind", "想去看看山的那一边": "I want to see the other side of the mountain", "想再看看日出": "I want to see the sunrise again", "想去河边走一趟": "I want to walk down to the river", "想看看从没去过的地方": "I want to see somewhere new", "想见见许久没见的人": "I want to see someone I've long missed", "想多挣点钱": "I want to earn more", "想还清家里的欠账": "I want to pay off the family's debts", "希望能攒下一点钱": "I hope to save a little money", "想花钱买些好吃的": "I want to buy something tasty", "想把手里的活做熟": "I want to master my work", "想学会做一件东西": "I want to learn to make something", "想学会修东西": "I want to learn to fix things", "想学一门好用的手艺": "I want to learn a useful trade", "想跑得快一点": "I want to run faster", "想身上更有力气": "I want to be stronger", "想走远些也不累": "I want to walk far without tiring", "想搬得动家里的重东西": "I want to lift the heavy things at home", "想早点回家": "I want to go home soon", "想回去看看老家": "I want to visit my hometown", "想回去见见家里人": "I want to go back and see my family", "想再走一遍回家的路": "I want to walk the road home again", "想把眼前这件事弄懂": "I want to understand this", "想记住今天学的东西": "I want to remember what I learned today", "想学会写自己的名字": "I want to learn to write my name", "想有人教我一件新事": "I want someone to teach me something new", "希望有人夸我做得好": "I hope someone says I did well", "想让家里人为我高兴": "I want to make my family proud", "希望别人记得我的名字": "I hope people remember my name", "想让人看看我做的东西": "I want people to see what I made", "想清静一会儿": "I want a moment of peace", "想过几天安稳日子": "I want a few quiet days", "希望家里能安静些": "I hope it's quieter at home", "想歇一歇": "I want a rest", "想快点长高": "I want to grow taller fast", "希望自己早点长大": "I hope I grow up soon", "想长到和家里人一样高": "I want to be as tall as my family", "想快些长成大人": "I want to be a grown-up soon", "想和朋友再玩一会儿": "I want to play with friends a bit longer", "想明天还出去玩": "I want to go out and play tomorrow", "想在外面多待一会儿": "I want to stay outside longer", "想再听一个故事": "I want one more story", "希望长大以后不用再被人管着": "I hope no one bosses me around when I grow up", "想骑一匹最快的马跑到很远的地方": "I want to ride the fastest horse far away", "希望父亲能多看我一眼": "I hope Father notices me more", "想知道城墙外面是什么样子": "I want to know what's beyond the city walls", "希望身边的人都是真心跟着我的": "I hope those around me truly follow me", "希望第一次做的大决定不会错": "I hope my first big decision is right", "想证明自己配得上这个位置": "I want to prove I deserve this place", "希望能睡一个不用提防人的觉": "I hope to sleep without watching my back", "希望这几年风调雨顺，粮仓都是满的": "I hope for good harvests and full granaries", "希望打下的基业能稳稳传下去": "I hope what I built will last", "希望国库别再亏空了": "I hope the treasury stops running dry", "希望边境能安静几年": "I hope the borders stay quiet a few years", "希望这一仗能赢": "I hope we win this battle", "希望继承的人比我做得好": "I hope my successor does better than me", "希望史书上别把我写得太坏": "I hope history won't paint me too badly", "想在闭眼前看到天下太平": "I want to see peace before I die", "希望儿孙们别为了这把椅子反目": "I hope my heirs won't fight over the throne", "想有一把真正的剑": "I want a real sword", "希望长大后跑得比所有人都快": "I hope to outrun everyone when I grow up", "想学会骑马射箭": "I want to learn to ride and shoot", "希望能像故事里的英雄一样": "I hope to be like the heroes in stories", "希望第一次上阵能活着回来": "I hope to survive my first battle", "希望能遇到一个肯重用我的人": "I hope to find someone who'll trust me", "想带一支真正属于自己的兵": "I want troops of my own", "希望这次的功劳别被别人抢走": "I hope no one steals the credit this time", "希望这场战争能胜利": "I hope we win this war", "希望跟着我的兄弟们都能活着回家": "I hope my men all make it home", "希望粮草能按时送到": "I hope supplies arrive on time", "希望天气别坏了这次行军": "I hope the weather won't ruin this march", "希望以后不要再打仗了": "I hope there's no more war", "想回老家种几亩地": "I want to go home and farm a little land", "希望我带过的兵都有个好结局": "I hope my soldiers all end well", "想睡一个不被号角吵醒的觉": "I want to sleep without bugle calls", "希望先生明天别抽查背书": "I hope the teacher won't test my recitation tomorrow", "想把家里的书都读完": "I want to read every book at home", "希望能考个好名次让家里高兴": "I hope to rank well and make my family happy", "希望这次考试能中": "I hope I pass this exam", "希望有人能看懂我写的文章": "I hope someone understands my writing", "想找到一个值得辅佐的人": "I want to find someone worth serving", "希望能留在都城做事": "I hope to work in the capital", "希望上面能听进去我的建议": "I hope those above heed my advice", "希望这项新法能推行下去": "I hope this new law takes hold", "希望把手头这堆事办妥再休息": "I hope to finish this pile of work before resting", "希望百姓今年的日子好过一点": "I hope the people have an easier year", "希望能告老还乡，安安静静过几年": "I hope to retire home and live quietly", "希望后来的人别把我的心血推翻": "I hope those after me won't undo my work", "希望我辅佐的人能善终": "I hope the one I served dies in peace", "想知道人死了以后会去哪里": "I want to know where people go after death", "希望村里生病的人都能好起来": "I hope the sick in my village get well", "想知道天上到底有什么": "I want to know what's up in the sky", "希望能找到心里那个问题的答案": "I hope to find the answer to the question in my heart", "希望有人愿意听我说话": "I hope someone will listen to me", "希望自己的心能再静一点": "I hope my mind grows calmer", "想离开家去找真正的道理": "I want to leave home to seek the truth", "希望追随我的人不要因为我受苦": "I hope my followers won't suffer for me", "希望世上少一些仇恨": "I hope the world has less hatred", "希望我说的道理能传得更远": "I hope my teachings spread farther", "希望今天能多帮几个人": "I hope to help a few more people today", "希望我走后，大家还能彼此善待": "I hope people stay kind to each other after I'm gone", "希望这些年说的话没有被误解": "I hope my words haven't been misunderstood", "想平静地走完最后一段路": "I want to walk the last stretch in peace", "想知道星星为什么不会掉下来": "I want to know why the stars don't fall", "希望能有一间自己的小实验室": "I hope to have a little lab of my own", "想把家里的钟拆开看看": "I want to take apart the clock at home", "希望有人能回答我所有的为什么": "I hope someone can answer all my whys", "希望这次的计算没有出错": "I hope this calculation has no errors", "希望能找到一个肯带我的老师": "I hope to find a teacher who'll take me on", "希望研究的钱能批下来": "I hope my research funding gets approved", "希望能进最好的学校": "I hope to get into the best school", "希望这个实验能成功": "I hope this experiment works", "希望有人能理解我的理论": "I hope someone understands my theory", "希望再多给我几年，把这个问题想清楚": "I hope for a few more years to work this out", "希望明天观测是个晴天": "I hope tomorrow is clear for observing", "希望学生们能接着做下去": "I hope my students carry on the work", "希望后人能证明我是对的": "I hope the future proves me right", "想在走之前看到那个问题的答案": "I want to see that answer before I go", "想知道为什么大人总说不出道理": "I want to know why grown-ups can't explain things", "希望有人能回答我所有的问题": "I hope someone can answer all my questions", "想知道世界最开始是什么样子": "I want to know how the world began", "希望能想通那个困扰我很久的问题": "I hope to solve the problem that's haunted me", "希望遇到一个能辩论到天亮的人": "I hope to meet someone to debate till dawn", "想把心里的想法都写下来": "I want to write down all my thoughts", "希望学生们学会自己思考，而不是只会背": "I hope my students learn to think, not just memorize", "希望我的书能有人读懂": "I hope someone truly understands my books", "希望能安安静静地想事情，没人打扰": "I hope to think in peace, undisturbed", "希望我留下的东西对后人有用": "I hope what I leave behind helps others", "想再和老朋友争论一次": "I want to argue with an old friend once more", "希望死亡没有我想的那么可怕": "I hope death isn't as scary as I think", "想要一盒颜色更多的颜料": "I want a paint box with more colors", "希望大人别再说画画没出息": "I hope grown-ups stop saying painting is useless", "想把看到的东西都画下来": "I want to paint everything I see", "希望能卖出第一件作品": "I hope to sell my first work", "希望有人能看懂我画的东西": "I hope someone gets what I paint", "想住到一个光线更好的地方": "I want a place with better light", "希望房租能晚几天交": "I hope the rent can wait a few days", "希望这件作品能按时完成": "I hope this piece is done on time", "希望能画出心里那种颜色": "I hope to paint the color in my mind", "希望别再被人催着交活了": "I hope no one rushes me for work again", "希望能有一间宽敞的工作室": "I hope for a roomy studio", "希望手还能再稳几年": "I hope my hands stay steady a few more years", "希望我的作品能被好好保存": "I hope my works are well preserved", "想再完成最后一件作品": "I want to finish one last piece", "想要一件属于自己的乐器": "I want an instrument of my own", "希望练琴的时候没人叫我去干活": "I hope no one calls me to chores while I practice", "想在很多人面前表演一次": "I want to perform before a big crowd", "希望第一次登台不要出错": "I hope my first time on stage goes right", "希望能写出一首大家都会哼的曲子": "I hope to write a tune everyone hums", "希望能被一个好剧院看中": "I hope a good theater notices me", "希望今晚的演出座无虚席": "I hope tonight's show sells out", "希望耳朵和嗓子能一直这么好": "I hope my ears and voice stay this good", "希望这首新作能顺利完成": "I hope this new piece comes together", "希望能有一段不用赶场的日子": "I hope for a stretch without rushing between shows", "希望还能再登台一次": "I hope to take the stage once more", "希望年轻人还愿意听我的音乐": "I hope young people still listen to my music", "想把没写完的曲子写完": "I want to finish my unfinished piece", "想把所有的书都读一遍": "I want to read every book there is", "希望能写出一个大家都爱听的故事": "I hope to write a story everyone loves", "想有一支好用的笔": "I want a good pen", "希望第一本书能出版": "I hope my first book gets published", "希望这次稿子别被退回来": "I hope this manuscript isn't rejected", "希望能靠写字养活自己": "I hope to make a living by writing", "希望这本书能顺利写完": "I hope this book gets finished", "希望读者能读懂我真正想说的": "I hope readers get what I really mean", "希望能找到一个安静的地方写作": "I hope to find a quiet place to write", "希望今天能写满十页": "I hope to fill ten pages today", "希望最后这本书能写完": "I hope to finish this last book", "希望我的书以后还会有人读": "I hope people still read my books someday", "想把这一生的经历都写下来": "I want to write down my whole life", "想要一双真正的运动鞋": "I want real sports shoes", "希望每天都能玩到天黑再回家": "I hope to play outside till dark every day", "希望长大能进最好的队伍": "I hope to join the best team someday", "想跑得比所有人都快": "I want to run faster than everyone", "希望能被选进国家队": "I hope to make the national team", "希望这次比赛能拿冠军": "I hope to win this championship", "希望千万别受伤": "I hope I don't get hurt", "希望伤能快点好": "I hope my injury heals fast", "希望状态再保持几年": "I hope to stay in form a few more years", "希望能打破那个纪录": "I hope to break that record", "希望膝盖别再疼了": "I hope my knees stop hurting", "希望我的纪录能多保持几年": "I hope my record stands a few more years", "想教孩子们运动": "I want to coach kids in sports", "想在镜子前演给全家人看": "I want to act for my family in front of the mirror", "希望长大能上电影": "I hope to be in movies someday", "想去城里看一场真正的演出": "I want to see a real show in the city", "希望能拿到第一个角色": "I hope to land my first role", "希望这次试镜能通过": "I hope I pass this audition", "希望导演能记住我的名字": "I hope the director remembers my name", "希望这部电影能大卖": "I hope this movie is a hit", "希望能演一个真正有分量的角色": "I hope to play a role that really matters", "希望能休息一阵子，走在街上没人认出我": "I hope to rest a while and walk unrecognized", "希望别人记住的是角色而不是我的花边新闻": "I hope people remember my roles, not my gossip", "希望观众还记得我": "I hope audiences still remember me", "想再演一次自己真正喜欢的角色": "I want to play a role I truly love once more", "希望能安静地生活，不被打扰": "I hope to live quietly, undisturbed", "想知道海的那边是什么": "I want to know what's across the sea", "希望有一天能离开这个小地方": "I hope to leave this small town someday", "想要一张世界地图": "I want a map of the world", "希望能找到愿意资助我的人": "I hope to find someone to fund me", "希望这次出发天气晴朗": "I hope the weather is clear when we set out", "希望能去一个还没人去过的地方": "I hope to go where no one has been", "希望这次能平安回来": "I hope to come back safe this time", "希望补给能撑到目的地": "I hope supplies last to the end", "希望能找到那条传说中的路": "I hope to find that legendary route", "希望同伴们别失去信心": "I hope my companions don't lose heart", "希望还能再出发一次": "I hope to set out once more", "想把走过的路都画成地图留下": "I want to map every road I've traveled", "希望家人原谅我常年不在家": "I hope my family forgives my years away", "想攒够钱买下橱窗里那样东西": "I want to save up for that thing in the shop window", "希望家里不用再为钱发愁": "I hope my family stops worrying about money", "想自己做点小买卖": "I want to start a little business", "希望第一笔生意能赚钱": "I hope my first deal makes money", "希望能借到起步的钱": "I hope to borrow enough to start", "希望合伙人靠得住": "I hope my partner is reliable", "希望这笔大买卖能谈成": "I hope this big deal goes through", "希望公司能撑过这一年": "I hope the company survives the year", "希望能多点时间陪家人": "I hope for more time with my family", "希望下一季的账面好看一点": "I hope next quarter's books look better", "希望留下的产业别被败光": "I hope my heirs don't squander the business", "想把钱花在真正有用的地方": "I want to spend money where it really helps", "希望儿女们不只惦记着我的钱": "I hope my children care about more than my money", "希望每天都有好吃的": "I hope for tasty food every day", "希望明天是个晴天": "I hope tomorrow is sunny", "希望能找到自己真正想做的事": "I hope to find what I truly want to do", "希望有人相信我": "I hope someone believes in me", "希望这次能成功": "I hope it works this time", "希望手头的事能顺利完成": "I hope my work goes well", "希望家人平安": "I hope my family stays safe", "希望能被更多人记住": "I hope more people remember me", "希望能活得再久一点": "I hope to live a little longer", "希望这一生没有白过": "I hope my life wasn't wasted", "想回小时候住的地方看看": "I want to see my childhood home again", "想把看过的电影再看一遍": "I want to watch my favorite films again", "想知道银幕上的人是怎么动起来的": "I want to know how people on screen move", "想把脑子里的故事演给大家看": "I want to act out the stories in my head", "希望能进片场当上助理": "I hope to get on set as an assistant", "希望有人肯让我拍第一部片子": "I hope someone lets me make my first film", "希望写的剧本能被看中": "I hope my script gets picked", "希望这部片子能按我想的样子拍完": "I hope this film comes out the way I see it", "希望投资方别再改我的剧本": "I hope the investors stop changing my script", "希望明天的天气适合拍外景": "I hope tomorrow's weather suits the location shoot", "希望观众能看懂这部电影": "I hope audiences understand this film", "希望还能再拍一部": "I hope to make one more film", "希望我的电影以后还有人看": "I hope people still watch my films someday", "想把脑子里最后那个故事拍出来": "I want to film the last story in my head", "想成为一名画家": "I want to be a painter", "希望自己的画能入选展览": "I hope my paintings get into an exhibition", "希望能靠画画养活自己": "I hope to make a living painting"});
-(()=>{const M=I18N.en.wishMap,W=I18N.en.words;
-for(const [pattern,opts] of WISH_CALLS){
-  const ep=M[pattern];if(!ep||pattern==='{}')continue;
-  const zo=opts.map(o=>o.split('/')),eo=opts.map(o=>M[o]?.split('/'));
-  if(eo.some(x=>!x))continue;
-  const walk=(k,zt,picks)=>{
-    if(k===zo.length){
-      let n=0;const et=/\{\d\}/.test(ep)?ep.replace(/\{(\d)\}/g,(_,d)=>eo[d][picks[d]]):ep.replace(/\{\}/g,()=>eo[n][picks[n++]]);
-      W[zt]=et;return;
-    }
-    zo[k].forEach((z,i)=>walk(k+1,zt.replace('{}',z),[...picks,i]));
-  };
-  walk(0,pattern,[]);
-}
-delete I18N.en.wishMap;})();
-
 const S2T_CACHE=new Map();
 let S2T_FAMOUS=null;
 function toHant(s){
@@ -6627,8 +6710,6 @@ function toHant(s){
   if(S2T_CACHE.size>20000)S2T_CACHE.clear();
   S2T_CACHE.set(s,out);return out;
 }
-registerI18nLocales(I18N, i18nWishes, { WU_ZETIAN_EMPRESS_WISH, WU_ZETIAN_ROLES });
-if(I18N.en?.words){Object.assign(I18N.en.words,{'星座':'Zodiac','星座 / 生日':'Zodiac / Birthday'});for(const z of ZODIAC_SIGNS)I18N.en.words[z.name]=z.enName;}
 
 /* ===================== presentation layer: sound, motion, interface ===================== */
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -8024,7 +8105,7 @@ function finishPack(){
 }
 
 /* ---------- binder fuzzy search engine (delegating to src/core/binder-search.ts) ---------- */
-let binderQuery='',binderComposing=false,binderSearchTimer=0,binderWarmHandle=0,binderSearchSeq=0,binderLastSig='';
+let binderQuery='',binderComposing=false,binderSearchTimer=0,binderWarmHandle=0,binderSearchSeq=0,binderLastSig='',binderChunking=false;
 const binderSearchIndex=new Map();
 let binderIndexLang=null,T2S_MAP=null;
 function t2sMap(){if(!T2S_MAP)T2S_MAP=buildT2SMap(S2T,S2T_PHRASES);return T2S_MAP;}
@@ -8263,12 +8344,33 @@ function renderBinder(force=false){
   const list=byId('binderList');
   const favored=new Set(save.favorites);
   let baseKeys=binderFilter?save.keys.filter(key=>favored.has(key)):save.keys;
-  if(binderTier!==null)baseKeys=baseKeys.filter(key=>keyTier(key)===binderTier);
   tierFilter.classList.toggle('active',binderTier!==null);
   tierFilter.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.tier)===binderTier)));
   byId('allTab').setAttribute('aria-pressed',String(!binderFilter));
   byId('favoritesTab').setAttribute('aria-pressed',String(binderFilter));
   updateBinderCount();
+  if(binderTier!==null){
+    const missingTier=[];
+    for(let i=0;i<baseKeys.length;i++){if(!tierOfKey.has(baseKeys[i]))missingTier.push(baseKeys[i]);}
+    if(missingTier.length>80){
+      const seq=++binderSearchSeq;
+      const stat=byId('binderSearchStat');
+      if(stat){stat.hidden=false;stat.textContent='…';}
+      let idx=0;
+      binderChunking=true;
+      const chunk=()=>{
+        if(seq!==binderSearchSeq||screen!=='binder'){binderChunking=false;return;}
+        const t0=performance.now();
+        while(idx<missingTier.length&&performance.now()-t0<12)keyTier(missingTier[idx++]);
+        if(idx<missingTier.length){requestAnimationFrame(chunk);return;}
+        binderChunking=false;
+        renderBinder(true);
+      };
+      requestAnimationFrame(chunk);
+      return;
+    }
+    baseKeys=baseKeys.filter(key=>keyTier(key)===binderTier);
+  }
   const tokens=normQuery(binderQuery),hasQuery=tokens.length>0;
   let orderedKeys=baseKeys,hitByKey=null;
   if(hasQuery){
@@ -8422,8 +8524,8 @@ function prepareCardBackArt(){
   if(cardBackArtStarted)return;
   cardBackArtStarted=true;
   const texture=document.createElement('canvas');
-  texture.width=1440;
-  texture.height=2880;
+  texture.width=mobileRender||inAppWebView?720:1440;
+  texture.height=mobileRender||inAppWebView?1440:2880;
   drawCardBack(texture);
   texture.toBlob(blob=>{
     if(!blob){cardBackArtStarted=false;return;}
@@ -8642,8 +8744,10 @@ dialog.addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.foc
 
 if(!initPack3d())showPackFallback();
 document.fonts?.load('750 16px Archive','1000亿分之一').then(()=>{paintPackTextures();wakePack();}).catch(()=>{});
-document.documentElement.style.setProperty('--paper-tex',`url(${paperTexture(1)})`);
-document.documentElement.style.setProperty('--desk-tex',`url(${paperTexture(.55)})`);
+requestAnimationFrame(()=>setTimeout(()=>{
+  applyPaperTextureAsync('--paper-tex',1);
+  applyPaperTextureAsync('--desk-tex',.55);
+},0));
 sizeFx();fx.hidden=true;
 addEventListener('resize',()=>{sizeFx();wakePack();});
 stage.addEventListener('pointerdown',wakePack,{capture:true});stage.addEventListener('pointerenter',wakePack);
@@ -8742,8 +8846,14 @@ function renderBaseOffer(){
   box.innerHTML=`<div class="offer-pack"><canvas data-mini="${BASE_GIFT}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(BASE_GIFT).name}<span> ×${BASE_GIFT_N}</span></div><p class="market-timer free-timer" id="baseTimer">${left?'':'&nbsp;'}</p><button type="button" class="claim" data-base ${left?'disabled':''}>${left?'已领取':FREE_CLAIM_LABEL}</button></div>`;
   mountMiniPack(box.querySelector('canvas'),BASE_GIFT,1.1,.05);
 }
-function renderMarket(state=marketState()){
+let marketRenderSig='';
+function renderMarket(state=marketState(),force=true){
   const gold=goldTaken(state),grp=groupTaken(state),meme=memeTaken(state),gCount=groupCardCount(),mCount=MEME_IDS.size,free=byId('marketFree'),grid=byId('marketGrid');
+  const sig=`${LANG}|${state.slot}|${state.offers.join(',')}|c:${state.claimed.join(',')}|g:${gold?1:0}:${goldNeed(state)}|gr:${grp?1:0}:${groupNeed(state)}:${gCount}|m:${meme?1:0}:${memeNeed(state)}|a:${isGroupAdmin()?1:0}`;
+  if(!force&&sig===marketRenderSig&&grid.children.length===6&&free.children.length===3){
+    tickMarket();updateMarketDot();return;
+  }
+  marketRenderSig=sig;
   free.querySelectorAll('canvas').forEach(unmountMiniPack);
   grid.querySelectorAll('canvas').forEach(unmountMiniPack);
   free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free meme-free${meme?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_MEME_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_MEME_FREE).name}</div><span class="group-ltd-tag">特殊</span></div><span class="group-pool-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${mCount}</b> 张</span></div><p class="market-timer free-timer" id="memeFreeTimer">${memeNeed(state)}级可免费领取</p><button type="button" class="claim" data-meme-free ${meme?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
@@ -8819,7 +8929,7 @@ function claimMemePack(button,state){
 }
 function showMarket(){
   if(opening||chestBusy||screen==='market')return;
-  sfx('nav');renderMarket();show('market');
+  sfx('nav');renderMarket(marketState(),false);show('market');
   clearInterval(marketTimer);marketTimer=setInterval(()=>{if(screen==='market')tickMarket();else clearInterval(marketTimer);},1000);
 }
 byId('marketButton').addEventListener('click',showMarket);
@@ -9501,7 +9611,7 @@ function savePicture(canvas,button){
 }
 // ---- gift ----
 const GIFT_DAILY_LIMIT=3;
-for(const [locale,[quota,limit]] of Object.entries({
+registerI18nPatch(()=>{for(const [locale,[quota,limit]] of Object.entries({
   en:['Gifts claimed today: $1 / $2','Daily gift limit reached'],
   ja:['今日受け取ったギフト：$1 / $2','今日のギフト受け取り上限に達しました'],
   ko:['오늘 받은 선물: $1 / $2','오늘 받을 수 있는 선물을 모두 받았습니다'],
@@ -9518,9 +9628,10 @@ for(const [locale,[quota,limit]] of Object.entries({
   vi:['Quà đã nhận hôm nay: $1 / $2','Đã đạt giới hạn nhận quà hôm nay'],
   th:['ของขวัญที่รับวันนี้: $1 / $2','ถึงขีดจำกัดการรับของขวัญวันนี้แล้ว'],
 })){
+  if(!I18N[locale])continue;
   I18N[locale].pats.giftQuota=quota;
   I18N[locale].words['今日礼物已领完']=limit;
-}
+}});
 const giftToday=()=>{const day=dayKey();if(save.giftDay?.day!==day)save.giftDay={day,count:0};return save.giftDay;};
 let giftPending=null;
 function openGift(){
@@ -10084,15 +10195,18 @@ const TROPHY_TRACKS=[
 const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.steps[k][1];
 const trophyMemo=new Map();
 const DERIVED_CACHE_KEY='100bcards-derived-v1:'+STORE;
-let trophyAcc=null,trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0;
+const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads']);
+let trophyAcc=null,trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
+function derivedGroupSig(){return cloudMode?'cloud:'+appliedPoolSig:groupRosterSig(activeGroupRoster());}
 function resetTrophyAcc(){
   trophyAcc=null;derivedCachedLen=0;
   if(trophyWarmTimer){clearTimeout(trophyWarmTimer);trophyWarmTimer=0;}
   if(derivedSaveTimer){clearTimeout(derivedSaveTimer);derivedSaveTimer=0;}
 }
-function persistDerivedCache(){
+function persistDerivedCache(allowPartial=false){
   if(derivedSaveTimer){clearTimeout(derivedSaveTimer);derivedSaveTimer=0;}
-  if(!trophyAcc||trophyAcc.len<400||trophyAcc.len!==save.keys.length||trophyAcc.len===derivedCachedLen)return;
+  if(!trophyAcc||trophyAcc.len<400||trophyAcc.len===derivedCachedLen)return;
+  if(!allowPartial&&trophyAcc.len!==save.keys.length)return;
   try{
     const n=trophyAcc.len,chars=new Array(n);
     for(let i=0;i<n;i++){
@@ -10102,50 +10216,57 @@ function persistDerivedCache(){
     }
     const payload={
       v:1,len:n,head:save.keys[0]||'',mid:save.keys[n>>1]||'',tail:save.keys[n-1]||'',
-      groupSig:groupRosterSig(activeGroupRoster()),tiers:chars.join(''),
+      groupSig:derivedGroupSig(),tiers:chars.join(''),
       acc:{
-        tiers:trophyAcc.tiers,attr:trophyAcc.attr,famous:trophyAcc.famous,old:trophyAcc.old,now:trophyAcc.now,
+        tiers:trophyAcc.tiers.slice(0,5),attr:trophyAcc.attr.slice(0,6),famous:trophyAcc.famous,old:trophyAcc.old,now:trophyAcc.now,
         elders:trophyAcc.elders,century:trophyAcc.century,babies:trophyAcc.babies,gifted:trophyAcc.gifted,
         genius:trophyAcc.genius,peak:trophyAcc.peak,hex:trophyAcc.hex,
         places:[...trophyAcc.places.entries()],roles:[...trophyAcc.roles],talents:[...trophyAcc.talents],
-        eras:trophyAcc.eras,placeMax:trophyAcc.placeMax,
+        eras:trophyAcc.eras.slice(0,5),placeMax:trophyAcc.placeMax,
       },
     };
-    localStorage.setItem(DERIVED_CACHE_KEY,JSON.stringify(payload));
+    if(activeHooks.onDerivedSave)activeHooks.onDerivedSave(payload);
+    else localStorage.setItem(DERIVED_CACHE_KEY,JSON.stringify(payload));
     derivedCachedLen=n;
   }catch{}
 }
 function schedulePersistDerivedCache(){
   if(derivedSaveTimer||!trophyAcc||trophyAcc.len<400||trophyAcc.len===derivedCachedLen)return;
-  derivedSaveTimer=setTimeout(persistDerivedCache,2000);
+  derivedSaveTimer=setTimeout(()=>persistDerivedCache(false),1500);
 }
 function restoreDerivedCache(){
   const keys=save.keys;
   if(!keys.length)return false;
   try{
-    const raw=localStorage.getItem(DERIVED_CACHE_KEY);
-    if(!raw)return false;
-    const c=JSON.parse(raw);
+    let c=activeHooks.initialDerived||null;
+    if(!c){
+      const raw=localStorage.getItem(DERIVED_CACHE_KEY);
+      if(!raw)return false;
+      c=JSON.parse(raw);
+    }
     if(!c||c.v!==1||!Number.isInteger(c.len)||c.len<1||c.len>keys.length)return false;
     if(c.head!==keys[0]||c.mid!==keys[c.len>>1]||c.tail!==keys[c.len-1])return false;
-    if(c.groupSig!==groupRosterSig(activeGroupRoster()))return false;
     if(typeof c.tiers!=='string'||c.tiers.length!==c.len||!c.acc)return false;
+    const sameGroup=c.groupSig===derivedGroupSig()||c.groupSig===groupRosterSig(activeGroupRoster());
+    // Even if the cloud group pool updated, all immutable non-group card tiers remain valid!
+    for(let i=0;i<c.len;i++){
+      if(!sameGroup&&isGroupCardKey(keys[i]))continue;
+      const t=c.tiers.charCodeAt(i)-48;
+      if(t>=0&&t<5)tierOfKey.set(keys[i],t);
+    }
+    if(!sameGroup)return false;
     const a=c.acc;
     trophyAcc={
       len:c.len,tiers:a.tiers.slice(0,5),attr:a.attr.slice(0,6),famous:a.famous|0,old:a.old|0,now:a.now|0,
       elders:a.elders|0,century:a.century|0,babies:a.babies|0,gifted:a.gifted|0,genius:a.genius|0,peak:a.peak|0,hex:a.hex|0,
       places:new Map(a.places),roles:new Set(a.roles),talents:new Set(a.talents),eras:a.eras.slice(0,5),placeMax:a.placeMax|0,
     };
-    for(let i=0;i<c.len;i++){
-      const t=c.tiers.charCodeAt(i)-48;
-      if(t>=0&&t<5)tierOfKey.set(keys[i],t);
-    }
     if(!cachedTierCounts&&c.len===keys.length)cachedTierCounts=trophyAcc.tiers.slice();
     derivedCachedLen=c.len;
     return true;
   }catch{return false;}
 }
-window.addEventListener('pagehide',persistDerivedCache);
+window.addEventListener('pagehide',()=>persistDerivedCache(true));
 function createTrophyAcc(){
   return {
     len:0,tiers:[0,0,0,0,0],attr:[0,0,0,0,0,0],famous:0,old:0,now:0,elders:0,century:0,babies:0,gifted:0,genius:0,peak:0,hex:0,
@@ -10173,38 +10294,52 @@ function foldTrophyKey(acc,key){
   if(m.tags.length>=3)acc.gifted++;
   for(const [i,t] of m.tags){acc.talents.add(i);if(t>=3)acc.genius++;}
 }
-function trophyStats(){
-  if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
-  const prevLen=trophyAcc.len;
-  while(trophyAcc.len<save.keys.length)foldTrophyKey(trophyAcc,save.keys[trophyAcc.len++]);
-  if(trophyAcc.len>=400&&(trophyAcc.len-derivedCachedLen>=10||prevLen<400))schedulePersistDerivedCache();
-  const a=trophyAcc;
+function trophyStatsFromAcc(a){
   return {
     tiers:a.tiers,attr:a.attr,famous:a.famous,old:a.old,now:a.now,elders:a.elders,century:a.century,babies:a.babies,
     gifted:a.gifted,genius:a.genius,peak:a.peak,hex:a.hex,total:0,
     places:a.places.size,placeMax:a.placeMax,eraMin:Math.min(...a.eras),roles:a.roles.size,talents:a.talents.size,
   };
 }
-function scheduleTrophyWarmup(quiet){
-  if(trophyWarmTimer)return;
+function trophyStats(){
+  if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
+  const prevLen=trophyAcc.len;
+  while(trophyAcc.len<save.keys.length)foldTrophyKey(trophyAcc,save.keys[trophyAcc.len++]);
+  if(trophyAcc.len>=400&&(trophyAcc.len-derivedCachedLen>=10||prevLen<400))schedulePersistDerivedCache();
+  return trophyStatsFromAcc(trophyAcc);
+}
+function scheduleTrophyWarmup(quiet,priority=false){
+  if(!quiet)trophyWarmQuiet=false;
+  if(trophyWarmTimer){
+    if(!priority)return;
+    clearTimeout(trophyWarmTimer);trophyWarmTimer=0;
+  }
   const step=()=>{
     trophyWarmTimer=0;
-    if(document.hidden||performance.now()<miniInputUntil){trophyWarmTimer=setTimeout(step,180);return;}
+    if(document.hidden){trophyWarmTimer=setTimeout(step,250);return;}
+    if(!priority&&(binderChunking||performance.now()<miniInputUntil)){trophyWarmTimer=setTimeout(step,140);return;}
     if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
-    const budget=performance.now()+4;
+    const budget=performance.now()+(priority||screen==='trophy'?10:6);
+    const maxBatch=priority||screen==='trophy'?600:300;
     let n=0;
-    while(trophyAcc.len<save.keys.length&&n<24&&performance.now()<budget){
+    while(trophyAcc.len<save.keys.length&&n<maxBatch&&performance.now()<budget){
       foldTrophyKey(trophyAcc,save.keys[trophyAcc.len++]);
       n++;
     }
-    if(trophyAcc.len<save.keys.length){trophyWarmTimer=setTimeout(step,40);return;}
-    persistDerivedCache();
-    checkTrophies(quiet);
+    if(trophyAcc.len<save.keys.length){
+      if(trophyAcc.len-derivedCachedLen>=2000)persistDerivedCache(true);
+      if(screen==='trophy'&&n>0&&performance.now()-trophyLastPaint>=400){trophyLastPaint=performance.now();renderTrophies(trophyStates(trophyStatsFromAcc(trophyAcc)));}
+      trophyWarmTimer=setTimeout(step,priority||screen==='trophy'?12:24);
+      return;
+    }
+    if(!cachedTierCounts)cachedTierCounts=trophyAcc.tiers.slice();
+    persistDerivedCache(false);
+    checkTrophies(trophyWarmQuiet);
   };
-  trophyWarmTimer=setTimeout(step,200);
+  trophyWarmTimer=setTimeout(step,priority?0:120);
 }
-function trophyStates(){
-  const stats=trophyStats(),state=track=>{
+function trophyStates(stats=trophyStats()){
+  const state=track=>{
     const value=track.value(stats)||0,reached=track.steps.filter(([n])=>value>=n).length;
     if(track.retired){
       if(!reached)return null;
@@ -10240,18 +10375,20 @@ function nextBanner(){
 trophyBanner.addEventListener('click',()=>{if(!opening&&(screen!=='result'||!revealQueue.length))showTrophies();});
 function checkTrophies(quiet=false,fastTrackId=null){
   if(!trophyReady)return null;
-  if(fastTrackId&&(!trophyAcc||trophyAcc.len<save.keys.length)&&screen!=='trophy'){
-    const track=TROPHY_TRACKS.find(t=>t.id===fastTrackId);
-    if(track){
+  const remaining=save.keys.length-(trophyAcc?.len??0);
+  if(remaining>60&&(fastTrackId||screen!=='trophy')){
+    const tracks=fastTrackId?TROPHY_TRACKS.filter(t=>t.id===fastTrackId):TROPHY_TRACKS.filter(t=>FAST_TROPHY_IDS.has(t.id));
+    let changed=false;
+    for(const track of tracks){
       const value=track.value({})||0,reached=track.steps.filter(([n])=>value>=n).length;
       const seen=save.trophy.seen[track.id]??0;
       if(reached>seen){
-        save.trophy.seen[track.id]=reached;
+        save.trophy.seen[track.id]=reached;changed=true;
         if(!quiet){for(let step=seen;step<reached;step++){const tier=stepGrade(track,step),before=save.level.lv;gainExp(tier);if(save.level.lv>before)trophyUpgradePending=true;dockCharges.push(chargeItem(tier,'dock','奖杯'));}bannerQueue.push({track,level:reached-1});}
-        storeSave();nextBanner();flushTrophyExp();
       }
     }
-    scheduleTrophyWarmup(false);
+    if(changed){storeSave();nextBanner();flushTrophyExp();}
+    scheduleTrophyWarmup(quiet);
     return null;
   }
   const states=trophyStates();let changed=false;
@@ -10293,13 +10430,21 @@ function renderTrophies(states=trophyStates()){
 }
 function showTrophies(){
   if(opening||chestBusy||screen==='trophy')return;
-  sfx('nav');show('trophy');renderTrophies(checkTrophies());
+  sfx('nav');show('trophy');
+  if(save.keys.length-(trophyAcc?.len??0)>60){
+    if(!trophyAcc||trophyAcc.len>save.keys.length)trophyAcc=createTrophyAcc();
+    renderTrophies(trophyStates(trophyStatsFromAcc(trophyAcc)));
+    scheduleTrophyWarmup(false,true);
+    return;
+  }
+  renderTrophies(checkTrophies());
 }
 byId('trophyButton').addEventListener('click',showTrophies);
 document.body.dataset.screen??=screen;
 trophyReady=true;
+trophyWarmQuiet=trophyFirstRun;
 restoreDerivedCache();
-if(save.keys.length-(trophyAcc?.len??0)>200)scheduleTrophyWarmup(trophyFirstRun);else checkTrophies(trophyFirstRun);
+if(save.keys.length-(trophyAcc?.len??0)>60)scheduleTrophyWarmup(trophyFirstRun);else checkTrophies(trophyFirstRun);
 if(!save.draws&&!save.keys.length&&pending&&pending.tier>0&&!packKind(save.currentPack).famous&&!packKind(save.currentPack).group){pending=null;save.pending=null;createPending();}
 if(!save.sound){save.sound=true;storeSave();}
 document.addEventListener('keydown',event=>{if(event.key==='Tab')document.body.classList.add('kbd');});document.addEventListener('pointerdown',()=>document.body.classList.remove('kbd'));
@@ -10457,6 +10602,7 @@ byId('dataButton').addEventListener('click',()=>{sfx('nav');openData();});
 paintDataButton();
 byId('langButton').addEventListener('click',()=>{
   sfx('nav');
+  void ensureI18nLocales().catch(()=>{});
   openDialog('语言',`<div class="lang-list">${LANGS.map(([code,name])=>`<button type="button" class="lang-item${code===LANG?' on':''}" data-lang="${code}" lang="${code}">${name}</button>`).join('')}</div>`);
 });
 byId('dialogBody').addEventListener('click',event=>{
@@ -10498,7 +10644,8 @@ function fitDock(){
 }
 document.addEventListener('langchange',()=>requestAnimationFrame(fitDock));
 addEventListener('resize',fitDock);
-for(const [code,label] of Object.entries({en:'Home',ja:'ホーム',ko:'홈',es:'Inicio',pt:'Início',fr:'Accueil',de:'Start',it:'Home',ru:'Главная',ar:'الرئيسية',hi:'होम',id:'Beranda',tr:'Ana sayfa',vi:'Trang chủ',th:'หน้าหลัก'}))I18N[code].words['主页']=label;
+registerI18nPatch(()=>{
+for(const [code,label] of Object.entries({en:'Home',ja:'ホーム',ko:'홈',es:'Inicio',pt:'Início',fr:'Accueil',de:'Start',it:'Home',ru:'Главная',ar:'الرئيسية',hi:'होम',id:'Beranda',tr:'Ana sayfa',vi:'Trang chủ',th:'หน้าหลัก'}))if(I18N[code])I18N[code].words['主页']=label;
 for(const [code,dict] of Object.entries({
   en:{'检索姓名、职业、地区、天赋、年代或编号…':'Search name, role, place, talent, year or ID…','检索图鉴卡片':'Search collection cards','清空检索':'Clear search','没有找到匹配的卡片':'No matching cards found','重置筛选':'Reset filters','职业':'Role','时代':'Era','地区':'Origin','愿望':'Wish','编号':'ID','年代':'Year'},
   ja:{'检索姓名、职业、地区、天赋、年代或编号…':'名前・職業・地域・才能・年代・番号を検索…','检索图鉴卡片':'図鑑カードを検索','清空检索':'検索をクリア','没有找到匹配的卡片':'一致するカードが見つかりません','重置筛选':'フィルターをリセット','职业':'職業','时代':'時代','地区':'地域','愿望':'願い','编号':'番号','年代':'年代'},
@@ -10515,13 +10662,14 @@ for(const [code,dict] of Object.entries({
   tr:{'检索姓名、职业、地区、天赋、年代或编号…':'Ad, meslek, yer, yetenek, yıl veya ID ara…','检索图鉴卡片':'Koleksiyon kartlarında ara','清空检索':'Aramayı temizle','没有找到匹配的卡片':'Eşleşen kart bulunamadı','重置筛选':'Filtreleri sıfırla','职业':'Meslek','时代':'Çağ','地区':'Köken','愿望':'Dilek','编号':'ID','年代':'Yıl'},
   vi:{'检索姓名、职业、地区、天赋、年代或编号…':'Tìm tên, nghề, nơi ở, tài năng, năm hoặc mã…','检索图鉴卡片':'Tìm thẻ trong bộ sưu tập','清空检索':'Xóa tìm kiếm','没有找到匹配的卡片':'Không tìm thấy thẻ phù hợp','重置筛选':'Đặt lại bộ lọc','职业':'Nghề','时代':'Thời đại','地区':'Vùng','愿望':'Ước muốn','编号':'Mã','年代':'Năm'},
   th:{'检索姓名、职业、地区、天赋、年代或编号…':'ค้นหาชื่อ อาชีพ สถานที่ พรสวรรค์ ปี หรือรหัส…','检索图鉴卡片':'ค้นหาการ์ดในคลัง','清空检索':'ล้างการค้นหา','没有找到匹配的卡片':'ไม่พบการ์ดที่ตรงกัน','重置筛选':'รีเซ็ตตัวกรอง','职业':'อาชีพ','时代':'ยุคสมัย','地区':'ภูมิภาค','愿望':'ความปรารถนา','编号':'รหัส','年代':'ปี'}
-}))Object.assign(I18N[code].words,dict);
+}))if(I18N[code])Object.assign(I18N[code].words,dict);
 for(const [code,dict] of Object.entries({
   en:{'余量':'Stock','单抽':'Single','十连抽':'10-Pull','十连结果':'10-Pull Results','全部揭晓':'Reveal all','跳过':'Skip','再抽十连':'10-Pull Again','返回主页':'Home','回到卡包台':'Back to Stage','无卡包':'No packs','仅限单抽':'Single only','需 ≥2 包':'Need 2+','卡包不足':'Low Packs','前往市场领取':'Claim in Market','翻开卡片':'Flip card'},
   ja:{'余量':'所持','单抽':'単発','十连抽':'10連','十连结果':'10連結果','全部揭晓':'すべてめくる','跳过':'スキップ','再抽十连':'もう10連','返回主页':'ホームへ','回到卡包台':'パックへ戻る','无卡包':'パックなし','仅限单抽':'単発のみ','需 ≥2 包':'2パック以上必要','卡包不足':'パック不足','前往市场领取':'マーケットで入手','翻开卡片':'カードをめくる'},
   ko:{'余量':'보유','单抽':'단차','十连抽':'10연차','十连结果':'10연차 결과','全部揭晓':'모두 공개','跳过':'건너뛰기','再抽十连':'10연차 다시','返回主页':'홈으로','回到卡包台':'팩으로 돌아가기','无卡包':'팩 없음','仅限单抽':'단차 전용','需 ≥2 包':'2팩 이상 필요','卡包不足':'팩 부족','前往市场领取':'마켓에서 받기','翻开卡片':'카드 뒤집기'}
-}))Object.assign(I18N[code].words,dict);
+}))if(I18N[code])Object.assign(I18N[code].words,dict);
 for(const [locale,[title,...wishes]] of Object.entries({"en":["Investor","I want to save a little more and buy a few more shares.","I want to find a company I’d still be happy to own in ten years.","I hope my children use the shares I leave behind to help people who truly need it."],"zh-Hant":["投資家","想再攢一點錢，多買幾股。","想找到一家過十年我還願意持有的公司。","希望孩子們把我留下的股票，用在真正需要的人身上。"],"ja":["投資家","もう少しお金を貯めて、株をあと何株か買いたい。","十年後も持ち続けたいと思える会社を見つけたい。","私が残す株を、子どもたちが本当に必要としている人のために役立ててほしい。"],"ko":["투자자","돈을 조금 더 모아 주식을 몇 주 더 사고 싶다.","10년 뒤에도 계속 보유하고 싶은 회사를 찾고 싶다.","내가 남긴 주식을 아이들이 정말 도움이 필요한 사람들을 위해 써 주면 좋겠다."],"es":["Inversor","Quiero ahorrar un poco más y comprar unas cuantas acciones más.","Quiero encontrar una empresa cuyas acciones aún quiera conservar dentro de diez años.","Espero que mis hijos usen las acciones que les dejo para ayudar a quienes de verdad lo necesitan."],"pt":["Investidor","Quero poupar um pouco mais e comprar mais algumas ações.","Quero encontrar uma empresa cujas ações eu ainda queira manter daqui a dez anos.","Espero que meus filhos usem as ações que deixo para ajudar quem realmente precisa."],"fr":["Investisseur","Je veux économiser un peu plus pour acheter quelques actions de plus.","Je veux trouver une entreprise dont je voudrais encore garder les actions dans dix ans.","J’espère que mes enfants utiliseront les actions que je laisse pour aider ceux qui en ont vraiment besoin."],"de":["Investor","Ich möchte noch etwas sparen und ein paar weitere Aktien kaufen.","Ich möchte ein Unternehmen finden, dessen Aktien ich auch in zehn Jahren noch halten will.","Ich hoffe, meine Kinder nutzen die Aktien, die ich hinterlasse, um Menschen zu helfen, die es wirklich brauchen."],"it":["Investitore","Voglio risparmiare un po’ di più e comprare qualche altra azione.","Voglio trovare un’azienda di cui vorrei ancora possedere le azioni tra dieci anni.","Spero che i miei figli usino le azioni che lascio per aiutare chi ne ha davvero bisogno."],"ru":["Инвестор","Хочу накопить ещё немного и купить ещё несколько акций.","Хочу найти компанию, акциями которой буду рад владеть и через десять лет.","Надеюсь, дети используют оставленные мной акции, чтобы помочь тем, кто действительно в этом нуждается."],"ar":["مستثمر","أريد أن أدّخر المزيد قليلًا وأشتري بضعة أسهم أخرى.","أريد أن أجد شركة يسعدني الاحتفاظ بأسهمها بعد عشر سنوات.","آمل أن يستخدم أبنائي الأسهم التي أتركها لمساعدة من يحتاجون إليها حقًا."],"hi":["निवेशक","मैं थोड़ा और पैसा बचाकर कुछ और शेयर खरीदना चाहता हूँ।","मैं ऐसी कंपनी ढूँढना चाहता हूँ जिसके शेयर दस साल बाद भी रखना चाहूँ।","उम्मीद है कि मेरे बच्चे मेरे छोड़े शेयरों से उन लोगों की मदद करेंगे जिन्हें सचमुच ज़रूरत है।"],"id":["Investor","Aku ingin menabung sedikit lagi dan membeli beberapa lembar saham lagi.","Aku ingin menemukan perusahaan yang sahamnya masih ingin kumiliki sepuluh tahun lagi.","Semoga anak-anakku memakai saham yang kutinggalkan untuk membantu orang yang benar-benar membutuhkan."],"tr":["Yatırımcı","Biraz daha para biriktirip birkaç hisse daha almak istiyorum.","On yıl sonra da hisselerini elimde tutmak isteyeceğim bir şirket bulmak istiyorum.","Umarım çocuklarım bıraktığım hisseleri gerçekten ihtiyacı olan insanlara yardım etmek için kullanır."],"vi":["Nhà đầu tư","Tôi muốn dành dụm thêm một chút để mua thêm vài cổ phiếu.","Tôi muốn tìm một công ty mà mười năm nữa tôi vẫn muốn nắm giữ cổ phiếu.","Tôi mong các con dùng số cổ phiếu tôi để lại để giúp những người thực sự cần."],"th":["นักลงทุน","อยากเก็บเงินเพิ่มอีกหน่อยแล้วซื้อหุ้นอีกสักสองสามหุ้น","อยากเจอบริษัทที่อีกสิบปีฉันก็ยังอยากถือหุ้นอยู่","หวังว่าลูก ๆ จะใช้หุ้นที่ฉันทิ้งไว้ช่วยคนที่ต้องการความช่วยเหลือจริง ๆ"]})){
+  if(!I18N[locale])continue;
   const words=I18N[locale].words,source=HISTORICAL_PROFILES[BUFFETT_ID][3];
   words['投资家']=title;
   source.forEach(([,wish],i)=>{
@@ -10529,6 +10677,7 @@ for(const [locale,[title,...wishes]] of Object.entries({"en":["Investor","I want
     else words[wish]=wishes[i];
   });
 }
+});
 if(I18N.en?.words)Object.assign(I18N.en.words,MEME_EN_WORDS,{'跳过动画':'Skip Anim','单抽跳过动画':'Skip single-pull animation','跳过':'Skip','跳过当前动画':'Skip current animation','向左查看卡包':'Scroll packs left','向右查看卡包':'Scroll packs right'});
 /* ---------- 问卷与像素工坊状态机 ---------- */
 function cloudGroupError(error){
@@ -11606,7 +11755,7 @@ updateSharedDock(screen);
 setLang(detectLang(),false);paintLangButton();
 fitTitle();
 fitDock();
-window.requestIdleCallback?.(prepareCardBackArt);
+setTimeout(()=>window.requestIdleCallback?.(prepareCardBackArt,{timeout:3000}),1500);
 
 
   // Modern Web Guidance: light-dismiss fallback only when <dialog closedby> is unsupported
@@ -11632,10 +11781,13 @@ window.requestIdleCallback?.(prepareCardBackArt);
     });
   };
   function applyCloudCatalog(pool){
+    const sig=pool?`${pool.timeline}:${pool.revision}`:'';
+    if(sig&&sig===appliedPoolSig)return;
     if(opening||chestBusy||multiRevealing||multiCeremonyActive||grpSummonDoneCb){deferredPool=pool;return;}
-    deferredPool=null;cloudCards=new Map(pool.cards.map(p=>[p.id,{...p,x:p.x??Infinity}]));
+    deferredPool=null;appliedPoolSig=sig;
+    cloudCards=new Map(pool.cards.map(p=>[p.id,{...p,x:p.x??Infinity}]));
     invalidateGroupCaches();counters();
-    if(screen==='market')renderMarket();
+    if(screen==='market')renderMarket(marketState(),true);
     if(screen==='binder')renderBinder(true);
     if(screen==='result'&&viewed?.isGroup){const p=computeGroupCards().get(viewed.id);if(p)renderPerson(p,resultSource,false);}
     if(screen==='multi'){multiCards=multiCards.map(p=>p.isGroup?computeGroupCards().get(p.id)||p:p);renderMulti(false);}

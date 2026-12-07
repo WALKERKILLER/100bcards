@@ -21,7 +21,7 @@ export interface OwnCard {
   id: string; uid: number; memberRevision: number; draftRevision: number; baseMemberRevision: number;
   published: boolean; source: GroupDraft | null; draft: GroupDraft; card: PublicCard | null;
 }
-export interface SaveHead { generation: string; revision: number; schemaVersion: number; payload: GameSave | null; }
+export interface SaveHead { generation: string; revision: number; schemaVersion: number; payload: GameSave | null; unchanged?: boolean; }
 export interface Bootstrap {
   timeline: string; cursor: string; poolRevision: number;
   user: { id: string; name: string; username: string; qq: string | null; qqBoundAt: number | null; qqAvatarUrl: string | null } | null;
@@ -93,10 +93,25 @@ export function validateDraft(value: unknown, complete = false): GroupDraft {
   return { questionnaireVersion: QUESTIONNAIRE_VERSION, name, role, wish, birthday, mbti, answers, avatar, consent: value.consent === true };
 }
 const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards','tierCounts']);
-const CARD_KEY_RE = /^\d{1,12}:\d{1,4}$/;
 const FORBIDDEN_SAVE_KEYS = new Set(['__proto__','prototype','constructor','qq','qqUrl','answers','deterministic','password','token','session']);
 const textEncoder = new TextEncoder();
-export function cleanSave(value: unknown): GameSave {
+function isValidCardKey(k: unknown): k is string {
+  if (typeof k !== 'string') return false;
+  const len = k.length;
+  if (len < 3 || len > 17) return false;
+  let colon = -1;
+  for (let i = 0; i < len; i++) {
+    const c = k.charCodeAt(i);
+    if (c === 58) {
+      if (colon !== -1) return false;
+      colon = i;
+    } else if (c < 48 || c > 57) {
+      return false;
+    }
+  }
+  return colon >= 1 && colon <= 12 && len - colon - 1 >= 1 && len - colon - 1 <= 4;
+}
+export function cleanSaveWithJson(value: unknown): { save: GameSave; json: string } {
   if (!object(value)) throw new DataError('存档格式无效');
   const result: GameSave = {};
   for (const key in value) {
@@ -107,8 +122,7 @@ export function cleanSave(value: unknown): GameSave {
   const keys = result.keys;
   if (!Array.isArray(keys) || keys.length > 100_000) throw new DataError('卡片列表无效');
   for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (typeof k !== 'string' || !CARD_KEY_RE.test(k)) throw new DataError('卡片列表无效');
+    if (!isValidCardKey(keys[i])) throw new DataError('卡片列表无效');
   }
   const walk = (v: any, depth: number) => {
     if (depth > 16 || (typeof v === 'string' && v.length > 100_000) || (typeof v === 'number' && !Number.isFinite(v))) {
@@ -162,7 +176,10 @@ export function cleanSave(value: unknown): GameSave {
   if (result.skipAnim !== undefined && typeof result.skipAnim !== 'boolean') throw new DataError('存档选项无效');
   if (result.tierCounts !== undefined && (!Array.isArray(result.tierCounts) || result.tierCounts.length !== 5 || result.tierCounts.some(v => !Number.isSafeInteger(v) || v < 0))) throw new DataError('稀有度统计无效');
   if (result.packs && (!object(result.packs) || Object.values(result.packs).some(v => !Number.isSafeInteger(v) || v < 0))) throw new DataError('库存无效');
-  return result;
+  return { save: result, json: serialized };
+}
+export function cleanSave(value: unknown): GameSave {
+  return cleanSaveWithJson(value).save;
 }
 export function publicProjection(card: Record<string, any>): PublicCard {
   const fields=['id','isGroup','groupUid','name','role','place','nation','region','profile','era','birth','month','year','age','life','remaining','maxAge','female','birthday','mbti','wish','wishKind','wishId','attributes','tags','x','score','tier','art','withdrawn'];

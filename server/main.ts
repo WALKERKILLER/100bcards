@@ -11,6 +11,15 @@ const filename = resolve(process.env.DATABASE_PATH ?? 'var/game.sqlite');
 mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
 const db = openDatabase(filename);
 const { app, service, dispose, prune } = createApplication({ db, origin: new URL(origin).origin, secret });
+app.use('*', async (c, next) => {
+  await next();
+  if (c.req.path.startsWith('/api/')) return;
+  if (c.req.path.startsWith('/assets/')) {
+    c.header('Cache-Control', 'public, max-age=31536000, immutable');
+  } else if (c.req.path === '/' || c.req.path.endsWith('.html')) {
+    c.header('Cache-Control', 'no-cache');
+  }
+});
 app.get('*', serveStatic({ root: './dist' }));
 service.state(); // Fail closed if migrations have not been applied.
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: Number(process.env.PORT ?? 8787) });

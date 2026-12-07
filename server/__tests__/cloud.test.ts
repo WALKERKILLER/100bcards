@@ -464,4 +464,34 @@ describe('cloud trust and publication boundaries', () => {
     expect(mig2.poolRebuilt).toBe(false);
     expect(mig2.poolRevision).toBe(mig1.poolRevision);
   });
+  it('omits unchanged save payload on conditional /api/bootstrap and returns full payload on revision mismatch',async()=>{
+    const {call,login}=await fixture(),u=await login('cond_boot');
+    const saveRes=await call('/save','PUT',{
+      timeline:u.boot.timeline,generation:null,expectedRevision:0,schemaVersion:1,mutationId:randomUUID(),
+      payload:{keys:['1000001:120'],draws:1,packs:{'base:1':9}},
+    },u.cookie);
+    expect(saveRes.status).toBe(200);
+    const saved=await saveRes.json() as any;
+
+    const fullBoot=await (await call('/bootstrap','GET',undefined,u.cookie)).json() as any;
+    expect(BootstrapSchema.safeParse(fullBoot).success).toBe(true);
+    expect(fullBoot.save.payload.keys).toEqual(['1000001:120']);
+    expect(fullBoot.save.unchanged).toBeUndefined();
+
+    const hitBoot=await (await call(
+      `/bootstrap?knownTimeline=${encodeURIComponent(u.boot.timeline)}&knownGeneration=${encodeURIComponent(saved.generation)}&knownRevision=${saved.revision}`,
+      'GET',undefined,u.cookie,
+    )).json() as any;
+    expect(BootstrapSchema.safeParse(hitBoot).success).toBe(true);
+    expect(hitBoot.save).toEqual({
+      generation:saved.generation,revision:saved.revision,schemaVersion:1,payload:null,unchanged:true,
+    });
+
+    const staleBoot=await (await call(
+      `/bootstrap?knownTimeline=${encodeURIComponent(u.boot.timeline)}&knownGeneration=${encodeURIComponent(saved.generation)}&knownRevision=0`,
+      'GET',undefined,u.cookie,
+    )).json() as any;
+    expect(staleBoot.save.payload.keys).toEqual(['1000001:120']);
+    expect(staleBoot.save.unchanged).toBeUndefined();
+  });
 });

@@ -151,6 +151,9 @@
           },
           "payload": {
             "$ref": "#/components/schemas/GameSave"
+          },
+          "unchanged": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1614,6 +1617,38 @@
           {},
           {
             "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "knownTimeline",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "knownGeneration",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "knownRevision",
+            "in": "query"
           }
         ],
         "responses": {

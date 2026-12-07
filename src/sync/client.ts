@@ -1,4 +1,4 @@
-import { cleanSave, emptyDraft, validateDraft, type Bootstrap, type GameSave, type GroupDraft, type OwnCard, type Pool, type SaveHead } from '../core/cloud-contract';
+import { cleanSave, cleanSaveWithJson, emptyDraft, validateDraft, type Bootstrap, type GameSave, type GroupDraft, type OwnCard, type Pool, type SaveHead } from '../core/cloud-contract';
 import type { operations } from './api-types';
 
 export type ApiBody<K extends keyof operations> = operations[K] extends {requestBody:{content:{'application/json':infer T}}}?T:never;
@@ -30,6 +30,7 @@ class ApiError extends Error { constructor(public status: number, message: strin
 const ACTIVE = '100bcards-active-owner-v1', GUEST = 'guest';
 const enabled = import.meta.env.VITE_CLOUD_ENABLED === 'true';
 const key = (owner: string) => `100bcards-owner:${owner}`;
+const derivedKey = (owner: string) => `100bcards-derived:${owner}`;
 const mirrorKey = (owner: string) => `100bcards-progress:${owner}`;
 const fresh = (owner: string): LocalRecord => ({ owner, seq:0, ackSeq:0, save:null, timeline:'', revision:0, generation:null, own:null, draft:null, draftDirty:false });
 const clone = <T,>(v: T): T => structuredClone(v);
@@ -43,6 +44,14 @@ function openLocal(): Promise<IDBDatabase> {
 function localGet<T>(db: IDBDatabase, name: string): Promise<T | null> {
   return new Promise((resolve,reject)=>{const r=db.transaction('records').objectStore('records').get(name);r.onsuccess=()=>resolve(r.result??null);r.onerror=()=>reject(new Error('读取本地档案失败'));});
 }
+function localGetMany(db: IDBDatabase, names: string[]): Promise<any[]> {
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('records'),store=tx.objectStore('records'),results=new Array(names.length).fill(null);
+    names.forEach((n,i)=>{const r=store.get(n);r.onsuccess=()=>{results[i]=r.result??null;};});
+    tx.oncomplete=()=>resolve(results);
+    tx.onerror=tx.onabort=()=>reject(new Error('读取本地档案失败'));
+  });
+}
 function localPut(db: IDBDatabase, name: string, value: unknown): Promise<void> {
   return new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');tx.objectStore('records').put(value,name);tx.oncomplete=()=>resolve();tx.onerror=tx.onabort=()=>reject(new Error('本地存储空间不足，请先导出备份'));});
 }
@@ -51,6 +60,7 @@ export class CloudClient {
   private record = fresh(GUEST);
   private boot: Bootstrap | null = null;
   private pool: Pool | null = null;
+  private derived: unknown = null;
   private poolRefresh?: Promise<void>;
   private poolAgain = false;
   private engine: EnginePort | null = null;
@@ -74,9 +84,12 @@ export class CloudClient {
   private mirrorTimer?: ReturnType<typeof setTimeout>;
   private persistTimer?: ReturnType<typeof setTimeout>;
   private commitTimer?: ReturnType<typeof setTimeout>;
+  private derivedTimer?: ReturnType<typeof setTimeout>;
+  private pendingDerived: unknown = null;
   private pendingSave: GameSave | null = null;
   private mirrorQuotaWarned = false;
-  private lastSaveJson = '';
+  private lastSaveJson: string | null = null;
+  private persistedSeq = 0;
   private events?: EventSource;
   private view: CloudView = {enabled,ready:!enabled,user:null,owner:GUEST,status:'local',message:'',own:null,draft:null,draftConflict:false,conflict:null,remote:null,lastSync:null,editor:false,locked:false,admin:false,poolStale:enabled};
   subscribe = (fn:()=>void) => {this.listeners.add(fn);return()=>{this.listeners.delete(fn);};};
@@ -109,7 +122,16 @@ export class CloudClient {
     if(!this.db)return;
     const record={...this.record};
     this.serial=this.serial.catch(()=>{}).then(()=>localPut(this.db,key(record.owner),record));
-    try{await this.serial;}catch(e){this.fail(e);throw e;}
+    try{
+      await this.serial;
+      if(record.owner===this.record.owner&&record.seq>this.persistedSeq){
+        this.persistedSeq=record.seq;
+        // Once IndexedDB holds the latest large save, clear any bulky localStorage mirror to avoid synchronous startup parsing.
+        if((this.lastSaveJson?.length??0)>120_000){
+          try{localStorage.removeItem(mirrorKey(record.owner));}catch{}
+        }
+      }
+    }catch(e){this.fail(e);throw e;}
   }
   private schedulePersist() {
     if(this.closing||this.persistTimer)return;
@@ -118,13 +140,16 @@ export class CloudClient {
       void this.persist().catch(()=>{});
     },120);
   }
-  private mirror() {
+  private mirror(forceOnExit = false) {
     clearTimeout(this.mirrorTimer);this.mirrorTimer=undefined;
     if(!this.record.save)return;
+    if(!forceOnExit&&this.record.seq<=this.persistedSeq)return;
     try{
-      const saveJson=this.lastSaveJson||JSON.stringify(this.record.save);
+      const saveJson=this.lastSaveJson??(this.lastSaveJson=JSON.stringify(this.record.save));
+      // Large saves (>120KB) rely on async IndexedDB during play to avoid synchronous main-thread disk flushes on mobile WebViews;
+      // only write a crash-recovery mirror on pagehide/visibilitychange if IndexedDB has not yet persisted this seq.
+      if(!forceOnExit&&saveJson.length>120_000)return;
       const payload=`{"seq":${this.record.seq},"save":${saveJson}}`;
-      // Skip localStorage mirror for very large saves (>900KB); IndexedDB holds the full record asynchronously.
       if(payload.length>900_000)return;
       localStorage.setItem(mirrorKey(this.record.owner),payload);
       this.mirrorQuotaWarned=false;
@@ -137,8 +162,9 @@ export class CloudClient {
   }
   private scheduleMirror() {
     if(this.closing)return;
+    if((this.lastSaveJson?.length??0)>120_000)return;
     clearTimeout(this.mirrorTimer);
-    this.mirrorTimer=setTimeout(()=>{this.mirror();},1200);
+    this.mirrorTimer=setTimeout(()=>{this.mirror(false);},1200);
   }
   async initialize() {
     if(!enabled)return;
@@ -152,20 +178,45 @@ export class CloudClient {
       if(!await acquired){this.update({ready:true,locked:true});return;}
       this.db=await openLocal();
       let owner=localStorage.getItem(ACTIVE)||GUEST;
-      this.record=await localGet<LocalRecord>(this.db,key(owner))||fresh(owner);
-      if(this.record.own&&!this.record.ownTimeline)this.record.ownTimeline=this.record.timeline;
+      const [storedRecord, storedPool, storedDerived] = await localGetMany(this.db, [key(owner), 'public-pool', derivedKey(owner)]);
+      this.record=(storedRecord as LocalRecord | null)||fresh(owner);
+      this.pool=(storedPool as Pool | null)||null;
+      this.derived=storedDerived??null;
+      this.persistedSeq=this.record.seq;
+      let needsPersist=false;
+      if(this.record.own&&!this.record.ownTimeline){this.record.ownTimeline=this.record.timeline;needsPersist=true;}
       if(owner===GUEST&&!this.record.save)this.legacyInitial=JSON.parse(localStorage.getItem('human-archive-pixel-2')||'null');
-      const mirror=JSON.parse(localStorage.getItem(mirrorKey(owner))||'null');
-      if(mirror&&mirror.seq>this.record.seq){this.record.seq=mirror.seq;this.record.save=cleanSave(mirror.save);}
-      this.lastSaveJson=this.record.save?JSON.stringify(this.record.save):'';
-      this.pool=await localGet<Pool>(this.db,'public-pool');
-      await this.persist();
+      const rawMirror=localStorage.getItem(mirrorKey(owner));
+      if(rawMirror){
+        const mirror=JSON.parse(rawMirror);
+        if(mirror&&mirror.seq>this.record.seq){
+          const cleaned=cleanSaveWithJson(mirror.save);
+          this.record.seq=mirror.seq;this.record.save=cleaned.save;this.lastSaveJson=cleaned.json;
+          needsPersist=true;
+        }else if(rawMirror.length>120_000){
+          // Clean up stale bulky localStorage mirror already superseded by IndexedDB.
+          try{localStorage.removeItem(mirrorKey(owner));}catch{}
+        }
+      }
+      // Migrate legacy synchronous localStorage derived cache into IndexedDB silently.
+      if(!this.derived){
+        const legacyDerivedKey=`100bcards-derived-v1:100bcards-engine:${owner}`;
+        try{
+          const rawDerived=localStorage.getItem(legacyDerivedKey);
+          if(rawDerived){
+            this.derived=JSON.parse(rawDerived);
+            this.writeDerived(this.derived);
+            localStorage.removeItem(legacyDerivedKey);
+          }
+        }catch{}
+      }
+      if(needsPersist)await this.persist();
       this.update({ready:true,owner:this.record.owner,own:this.record.own,draft:this.record.draft,status:this.record.owner===GUEST?'local':'offline'});
       void this.reconcile();
       window.addEventListener('online',()=>void this.reconcile());
-      window.addEventListener('pagehide',()=>{this.commitPendingSave(true);if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});});
+      window.addEventListener('pagehide',()=>{this.commitPendingSave(true);if(this.record.seq>this.persistedSeq)this.mirror(true);if(this.persistTimer)void this.persist().catch(()=>{});this.flushDerived();});
       document.addEventListener('visibilitychange',()=>{
-        if(document.hidden){this.commitPendingSave(true);if(this.mirrorTimer)this.mirror();if(this.persistTimer)void this.persist().catch(()=>{});}
+        if(document.hidden){this.commitPendingSave(true);if(this.record.seq>this.persistedSeq)this.mirror(true);if(this.persistTimer)void this.persist().catch(()=>{});this.flushDerived();}
         else void this.reconcile();
       });
       setInterval(()=>{if(!document.hidden&&!this.events)void this.reconcile();},30_000);
@@ -195,14 +246,31 @@ export class CloudClient {
   }
   initialSave() {return this.record.save??this.legacyInitial;}
   catalog() {return this.pool;}
+  initialDerived() {return this.derived;}
+  private flushDerived() {
+    clearTimeout(this.derivedTimer);this.derivedTimer=undefined;
+    if(this.closing||!this.db||this.pendingDerived===null)return;
+    const payload=this.pendingDerived,owner=this.record.owner;
+    this.pendingDerived=null;
+    this.derived=payload;
+    void localPut(this.db,derivedKey(owner),payload).catch(()=>{});
+  }
+  writeDerived = (data: unknown) => {
+    if(!enabled||this.closing||!this.db)return;
+    this.derived=data;
+    this.pendingDerived=data;
+    if(!this.derivedTimer){
+      this.derivedTimer=setTimeout(()=>this.flushDerived(),500);
+    }
+  };
   private commitPendingSave(immediatePersist = false) {
     clearTimeout(this.commitTimer);this.commitTimer=undefined;
     const draft=this.pendingSave;
     if(!draft||!enabled||this.view.locked||this.closing)return;
     this.pendingSave=null;
-    const next=cleanSave(draft);
-    const nextJson=JSON.stringify(next);
-    if(nextJson===this.lastSaveJson)return;
+    const { save: next, json: nextJson } = cleanSaveWithJson(draft);
+    const prevJson=this.lastSaveJson??(this.record.save?JSON.stringify(this.record.save):'');
+    if(nextJson===prevJson){this.lastSaveJson=prevJson;return;}
     this.lastSaveJson=nextJson;
     this.record.save=next;this.record.seq++;
     this.scheduleMirror();
@@ -258,7 +326,21 @@ export class CloudClient {
     this.poolRefresh=(async()=>{
       do{
         this.poolAgain=false;
-        const pool=await this.api<Pool>('/group-pool');
+        const headers: Record<string, string> = {};
+        if(this.pool?.timeline&&Number.isInteger(this.pool.revision)){
+          headers['If-None-Match']=`"${this.pool.timeline}:${this.pool.revision}"`;
+        }
+        const response=await fetch('/api/group-pool',{method:'GET',credentials:'same-origin',cache:'no-store',headers,signal:AbortSignal.timeout(10_000)});
+        if(response.status===304){
+          this.update({poolStale:false});
+          continue;
+        }
+        if(!response.ok){
+          let message='服务暂不可用，本机数据已保留';
+          try{const body=await response.json();message=typeof body.error==='string'?body.error:typeof body.message==='string'?body.message:message;}catch{}
+          throw new ApiError(response.status,message);
+        }
+        const pool=await response.json() as Pool;
         if(this.pool?.timeline!==pool.timeline||this.pool.revision<pool.revision){
           await localPut(this.db,'public-pool',pool);this.pool=pool;this.engine?.setCatalog(pool);
         }
@@ -302,7 +384,20 @@ export class CloudClient {
     this.reconciling=true;
     const epoch=this.epoch;
     try{
-      const boot=await this.api<Bootstrap>('/bootstrap');if(epoch!==this.epoch)return;this.boot=boot;
+      let bootPath='/bootstrap';
+      if(this.record.owner!==GUEST&&this.record.save&&this.record.timeline&&this.record.generation&&this.record.revision>0){
+        const params=new URLSearchParams({
+          knownTimeline:this.record.timeline,
+          knownGeneration:this.record.generation,
+          knownRevision:String(this.record.revision),
+        });
+        bootPath=`/bootstrap?${params.toString()}`;
+      }
+      const boot=await this.api<Bootstrap>(bootPath);if(epoch!==this.epoch)return;
+      if(boot.save?.unchanged&&boot.user?.id===this.record.owner&&this.record.save){
+        boot.save={...boot.save,payload:this.record.save};
+      }
+      this.boot=boot;
       if(boot.user&&this.record.owner!==GUEST&&boot.user.id!==this.record.owner){
         await this.persist();localStorage.setItem(ACTIVE,GUEST);location.reload();return;
       }
@@ -332,7 +427,7 @@ export class CloudClient {
             this.writeSave(this.engine.captureSave());
             await this.flush();
           }else{
-            await this.persist();this.update({status:'synced',...(!this.view.draftConflict?{message:''}:{})});
+            this.update({status:'synced',...(!this.view.draftConflict?{message:''}:{})});
           }
         }
       }else if(!boot.user&&this.record.owner!==GUEST){
@@ -549,14 +644,14 @@ export class CloudClient {
   async deleteAccount() {
     if(!this.boot?.user||this.record.owner!==this.boot.user.id)throw new Error('请先切换到当前账号');
     if(this.engine?.isBusy()||this.view.editor||this.saving||this.draftSaving)throw new Error('请先完成当前操作');
-    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);clearTimeout(this.mirrorTimer);clearTimeout(this.persistTimer);clearTimeout(this.commitTimer);this.pendingSave=null;
+    this.closing=true;clearTimeout(this.timer);clearTimeout(this.draftTimer);clearTimeout(this.maxTimer);clearTimeout(this.remoteTimer);clearTimeout(this.mirrorTimer);clearTimeout(this.persistTimer);clearTimeout(this.commitTimer);clearTimeout(this.derivedTimer);this.pendingSave=null;this.pendingDerived=null;
     try{await this.api('/account/delete','POST',{timeline:this.boot.timeline,confirmation:'DELETE'});}catch(e){this.closing=false;throw e;}
     this.events?.close();
     await this.serial;
     const owner=this.record.owner;
     await new Promise<void>((resolve,reject)=>{
       const tx=this.db.transaction('records','readwrite'),store=tx.objectStore('records'),cursor=store.openCursor();
-      cursor.onsuccess=()=>{const c=cursor.result;if(!c)return;if(String(c.key)===key(owner)||String(c.key).startsWith(`recovery:${owner}:`)||String(c.key).startsWith(`draft-recovery:${owner}:`))c.delete();c.continue();};
+      cursor.onsuccess=()=>{const c=cursor.result;if(!c)return;if(String(c.key)===key(owner)||String(c.key)===derivedKey(owner)||String(c.key).startsWith(`recovery:${owner}:`)||String(c.key).startsWith(`draft-recovery:${owner}:`))c.delete();c.continue();};
       tx.oncomplete=()=>resolve();tx.onerror=()=>reject(new Error('账号已删除，请手动清除此设备的账号缓存'));
     });
     localStorage.removeItem(mirrorKey(owner));localStorage.removeItem(`100bcards-engine:${owner}`);

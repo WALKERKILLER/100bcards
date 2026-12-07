@@ -658,6 +658,7 @@ export interface components {
             revision: number;
             /** @enum {number} */
             schemaVersion: 1;
+            unchanged?: boolean;
         } | null;
         Success: {
             /** @enum {boolean} */
@@ -2458,7 +2459,11 @@ export interface operations {
     };
     readBootstrap: {
         parameters: {
-            query?: never;
+            query?: {
+                knownGeneration?: string;
+                knownRevision?: number | null;
+                knownTimeline?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

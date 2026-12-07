@@ -10,6 +10,8 @@ export interface BootGameHooks {
   storageKey?: string;
   cloud?: CloudClient;
   initialPool?: Pool | null;
+  initialDerived?: unknown;
+  onDerivedSave?: (derived: unknown) => void;
 }
 
 export declare function bootGame(hooks?: BootGameHooks): () => void;

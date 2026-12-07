@@ -1,6 +1,7 @@
 // Source: docs/decisions/0006-self-hosted-sqlite-and-revisioned-sync.md
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
 import { streamSSE } from 'hono/streaming';
 import { getCookie, setCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
@@ -59,6 +60,14 @@ export function createApplication(options: ServerOptions) {
     description:'Administrator API credential, limited to invitation management, QQ binding verification/lookup, and bot daily group-card draws; current role, expiry, and revocation are checked on every request.'});
   app.openAPIRegistry.registerComponent('securitySchemes','CaptchaBinding',{type:'apiKey',in:'cookie',name:'100bcards-captcha',
     description:'Short-lived HttpOnly browser binding issued with GET /api/auth/captcha; required to redeem that image challenge.'});
+  const apiCompress = compress();
+  app.use('/api/*', async (c, next) => {
+    if (c.req.path === '/api/events' || c.req.path.endsWith('/image') || c.req.path.includes('/avatar')) {
+      await next();
+      return;
+    }
+    return apiCompress(c, next);
+  });
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
@@ -148,12 +157,13 @@ export function createApplication(options: ServerOptions) {
   };
   app.openapi(routes.bootstrap, async c => {
     const current = await session(c.req.raw);
+    const q = c.req.valid('query');
     return c.json(db.transaction(() => {
       const state = service.state();
       return { timeline: state.timeline, poolRevision: state.pool_revision, cursor: service.cursor(),
         user: current ? identity.user(current.user.id) : null,
         admin: current ? identity.isAdmin(current.user.id) : false,
-        save: current ? service.save(current.user.id) : null };
+        save: current ? service.saveConditional(current.user.id, { timeline: q.knownTimeline, generation: q.knownGeneration, revision: q.knownRevision }, state.timeline) : null };
     })(),200);
   });
   app.openapi(routes.pool, c => {

@@ -28,6 +28,8 @@ export function App() {
               onSave: cloud.writeSave,
               initialSave: cloud.initialSave(),
               initialPool: cloud.catalog(),
+              initialDerived: cloud.initialDerived(),
+              onDerivedSave: cloud.writeDerived,
               storageKey: `100bcards-engine:${owner}`,
             }
           : {}),

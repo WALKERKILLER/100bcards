@@ -99,4 +99,27 @@ describe('sync acknowledgements',()=>{
     await expect(client.publishDraft()).rejects.toThrow('stale publication');
     expect(client.getSnapshot().draftConflict).toBe(true);
   });
+  it('hydrates local save cleanly when conditional /api/bootstrap reports unchanged save',async()=>{
+    const {client,state}=fixture();
+    state.record.seq=1;state.record.ackSeq=1;
+    state.record.save={keys:['1000001:120'],draws:1,tierCounts:[1,0,0,0,0]};
+    state.record.timeline='11111111-1111-4111-8111-111111111111';
+    state.record.generation='22222222-2222-4222-8222-222222222222';
+    state.record.revision=7;
+    state.events={close(){}};
+    state.refreshPool=async()=>{};
+    state.refreshOwn=async()=>{};
+    let requestedPath='';
+    state.api=async(path:string)=>{
+      requestedPath=path;
+      return {
+        user:{id:'alice'},admin:false,timeline:state.record.timeline,poolRevision:1,cursor:'t:1',
+        save:{generation:state.record.generation,revision:7,schemaVersion:1,payload:null,unchanged:true},
+      };
+    };
+    await client.reconcile();
+    expect(requestedPath).toContain('knownRevision=7');
+    expect(client.getSnapshot().status).toBe('synced');
+    expect(client.getSnapshot().remote?.payload).toEqual(state.record.save);
+  });
 });

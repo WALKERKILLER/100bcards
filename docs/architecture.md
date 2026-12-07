@@ -38,7 +38,8 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── abilities.js              # Shared original ability registry
 │   │   ├── historical-data.js        # Historical figure catalog & Latinized name tables
 │   │   ├── meme-data.js              # Curated 50-card Internet Meme Pack dataset (with source attribution)
-│   │   └── i18n-data.js              # 17-language localization tables & S2T conversion map
+│   │   ├── s2t-data.js               # Simplified->Traditional CJK lookup tables (eagerly loaded for fuzzy search)
+│   │   └── i18n-data.js              # 17-language localization tables (lazy-loaded on demand for non-zh locales)
 │   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js + .d.ts)
 ├── server/                           # Hono/Better Auth API, SQLite service/events, migrations, tests
 ├── dist-server/                      # Generated Node entry points and copied SQL migrations
@@ -63,7 +64,7 @@ The default build emits a standalone static bundle in `dist/` (`base: './'`) and
    - **Psychometric scoring (`group-psychometrics.ts`)**: Deterministic 20-question scoring, Q19 L-scale compression, six-attribute generation, group talents, and an R/SR-centered rarity curve blending all-around mean (`58%`) with top-2 standout strengths (`42%`); see [ADR 0007](decisions/0007-group-psychometric-rarity-calibration.md).
    - **Admin boundary (`admin-auth.ts`)**: Passphrase verification (`verifyGroupAdminPass`) and `sessionStorage` session isolation (`isGroupAdmin`).
 3. **Code-split static data (`src/data/`) & externalized assets (`src/assets/fonts/`)**
-   - `historical-data.js` (including `meme-data.js`) and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data.
+   - `historical-data.js` (including `meme-data.js`) and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data. `s2t-data.js` stays eager for fuzzy CJK search while `i18n-data.js` lazy-loads on demand for non-`zh` locales.
    - Binary `Archive` WOFF fonts are served as external hashed files with `font-size-adjust: from-font` for layout stability.
 4. **Imperative WebGL / Canvas / Audio runtime (`src/engine/bootstrap-game.js`)**
    - Owns the 60fps WebGL 3D booster pack renderer (including custom starry-gold `群友限定包`), procedural `84×44` animated pixel portraits, `26×26` QQ-avatar pixelizer, 3-act 10-pull ceremony, fullscreen anime-gacha group summon ceremony (`#groupSummon`), and Web Audio synthesizer.

@@ -36,7 +36,7 @@ export const CardSchema:z.ZodType<PublicCard>=z.object({
 const save=z.object({keys:z.array(z.string().regex(/^\d{1,12}:\d{1,4}$/)).max(100_000)}).catchall(z.unknown()).openapi('GameSave',{
   description:'Versioned client-authoritative snapshot, limited to 2,000,000 UTF-8 bytes; raw answers and source QQ fields are forbidden.',
 });
-export const SaveHeadSchema:z.ZodType<SaveHead>=z.object({generation:z.string().uuid(),revision,schemaVersion:z.literal(1),payload:save.nullable()}).openapi('SaveHead');
+export const SaveHeadSchema:z.ZodType<SaveHead>=z.object({generation:z.string().uuid(),revision,schemaVersion:z.literal(1),payload:save.nullable(),unchanged:z.boolean().optional()}).openapi('SaveHead');
 export const OwnSchema:z.ZodType<OwnCard>=z.object({id:z.string().uuid(),uid:z.number().int(),memberRevision:revision,draftRevision:revision,baseMemberRevision:revision,
   published:z.boolean(),source:DraftSchema.nullable(),draft:DraftSchema,card:CardSchema.nullable()}).openapi('OwnGroupCard');
 export const PoolSchema:z.ZodType<Pool>=z.object({timeline,revision,cards:z.array(CardSchema)}).openapi('GroupPool');
@@ -103,6 +103,7 @@ export const routes={
     description:'Idempotent logout; clears the current session cookie if present.',
     request:{body:body(z.object({}).strict())},responses:responses(ok)}),
   bootstrap:createRoute({method:'get',path:'/api/bootstrap',operationId:'readBootstrap',tags:['Synchronization'],security:[{},...cookie],
+    request:{query:z.object({knownTimeline:timeline.optional(),knownGeneration:z.string().uuid().optional(),knownRevision:z.coerce.number().int().nonnegative().optional()})},
     responses:responses(BootstrapSchema)}),
   pool:createRoute({method:'get',path:'/api/group-pool',operationId:'readGroupPool',tags:['Group cards'],security:[],
     request:{headers:z.object({'if-none-match':z.string().optional()})},responses:{...responses(PoolSchema),304:{description:'Catalog unchanged'}}}),
