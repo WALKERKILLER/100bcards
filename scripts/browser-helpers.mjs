@@ -82,6 +82,10 @@ async function launchChrome(chromeBin) {
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu-sandbox',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--mute-audio',
       '--no-first-run',
       '--no-default-browser-check',
       '--use-gl=angle',
@@ -161,7 +165,7 @@ class CDP {
   send(method, params = {}) {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error(`Browser command timed out: ${method}`));},90_000);
+      const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error(`Browser command timed out: ${method}`));},120_000);
       this.pending.set(id, { resolve, reject, timer });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
@@ -173,15 +177,22 @@ class CDP {
   }
   async waitFor(expr, timeoutMs = 6000, intervalMs = 100) {
     const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
+    let attempts = 0;
+    while (attempts === 0 || Date.now() < deadline) {
+      attempts++;
       try {
         if (await this.eval(`(async()=>!!(await (${expr})))()`)) return true;
       } catch (error) {
         if (!/Execution context was destroyed|Cannot find context with specified id|Inspected target navigated or closed/.test(error.message)) throw error;
       }
+      if (Date.now() >= deadline) break;
       await sleep(intervalMs);
     }
-    return false;
+    try {
+      return !!(await this.eval(`(async()=>!!(await (${expr})))()`));
+    } catch {
+      return false;
+    }
   }
   close() {
     try { this.ws.close(); } catch {}

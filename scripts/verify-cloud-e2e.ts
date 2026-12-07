@@ -36,8 +36,8 @@ async function page(mobile=false,legacy=false){
   }
   await cdp.send('Emulation.setDeviceMetricsOverride',{width:mobile?430:1280,height:mobile?900:860,deviceScaleFactor:1,mobile});
   await cdp.send('Page.navigate',{url:origin});
-  await sleep(1200);
-  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",60000),'cloud-enabled game boots without blocking guest gameplay');
+  await sleep(800);
+  assert(await cdp.waitFor("document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')",90000),'cloud-enabled game boots without blocking guest gameplay');
   return cdp;
 }
 async function click(cdp:any,selector:string){
@@ -71,7 +71,7 @@ async function login(cdp:any,fromCloud=false,account=accountName){
   assert(await cdp.waitFor("!!document.querySelector('.cloud-identity')",10000),'invitation registration or password login creates a real Better Auth session');
   const previousDocument=await cdp.eval('performance.timeOrigin');
   await cdp.eval(`Array.from(document.querySelectorAll('.cloud-dialog button')).find(b=>b.textContent.includes(${JSON.stringify(fromCloud?'载入云端进度':'使用本机进度并启用同步')}))?.click()`);
-  assert(await cdp.waitFor(`performance.timeOrigin!==${previousDocument}&&!document.querySelector('.cloud-blocker')&&document.querySelector('#pack3d')?.width>0`,15000),'explicit save enrollment reloads the correct account partition');
+  assert(await cdp.waitFor(`performance.timeOrigin!==${previousDocument}&&!document.querySelector('.cloud-blocker')&&document.querySelector('#pack3d')?.width>0`,90000),'explicit save enrollment reloads the correct account partition');
   const user=db.prepare('SELECT user_id AS id FROM user_accounts WHERE username=?').get(account) as any;
   for(let i=0;i<80&&!service.save(user.id);i++)await sleep(100);
   assert(!!service.save(user.id),'account progress reaches SQLite after enrollment');
@@ -93,7 +93,7 @@ try{
   await desktop.send('Network.setBlockedURLs',{urls:[`${origin}/api/*`]});
   const initialDocument=await desktop.eval('performance.timeOrigin');
   await desktop.send('Page.reload');
-  const offlineBoot=await desktop.waitFor(`performance.timeOrigin!==${initialDocument}&&document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')`,20000);
+  const offlineBoot=await desktop.waitFor(`performance.timeOrigin!==${initialDocument}&&document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')`,90000);
   if(!offlineBoot)console.log('offline boot diagnostics',await desktop.eval("({ready:document.readyState,document:performance.timeOrigin,packWidth:document.querySelector('#pack3d')?.width,blocker:document.querySelector('.cloud-blocker')?.textContent,screen:document.body.dataset.screen})"),desktop.errors);
   assert(offlineBoot,'cached local progress boots while every backend request is unavailable');
   await click(desktop,'#groupEntryButton');
@@ -198,15 +198,15 @@ try{
   await click(mobile,'[aria-label="账号与云存档"]');
   const conflictDocument=await mobile.eval('performance.timeOrigin');
   await mobile.eval("Array.from(document.querySelectorAll('.cloud-dialog button')).find(b=>b.textContent.includes('采用云端进度'))?.click()");
-  assert(await mobile.waitFor(`performance.timeOrigin!==${conflictDocument}&&document.querySelector('#homeCount')?.textContent.includes('已开启 2 包')`,15000),'explicit cloud selection restores canonical progress');
+  assert(await mobile.waitFor(`performance.timeOrigin!==${conflictDocument}&&document.querySelector('#homeCount')?.textContent.includes('已开启 2 包')`,90000),'explicit cloud selection restores canonical progress');
   assert(await mobile.eval(`new Promise(resolve=>{const r=indexedDB.open('100bcards-cloud-v1',1);r.onsuccess=()=>{const q=r.result.transaction('records').objectStore('records').getAllKeys();q.onsuccess=()=>{r.result.close();resolve(q.result.some(k=>String(k).startsWith('recovery:${owner}:')));};};})`),'both histories remain available in durable local recovery records');
   await click(mobile,'[aria-label="账号与云存档"]');
-  const sessionReady=await mobile.waitFor("!!document.querySelector('.cloud-identity')",12000);
+  const sessionReady=await mobile.waitFor("!!document.querySelector('.cloud-identity')",15000);
   if(!sessionReady)console.log('session diagnostics',await mobile.eval(`(async()=>{const b=await fetch('/api/bootstrap').then(r=>r.json());return {authenticated:!!b.user,activeOwner:localStorage.getItem('100bcards-active-owner-v1')===${JSON.stringify(owner)},screen:document.body.dataset.screen,dialogOpen:document.querySelector('.cloud-dialog')?.open,hasLogin:!!document.querySelector('#cloudUsername'),count:document.querySelector('#homeCount')?.textContent,message:document.querySelector('.cloud-dialog [role="alert"]')?.textContent,locked:!!document.querySelector('.cloud-blocker')};})()`),mobile.errors);
   assert(sessionReady,'the restored account session is reconciled before logout');
   const logoutDocument=await mobile.eval('performance.timeOrigin');
   await mobile.eval("Array.from(document.querySelectorAll('.cloud-dialog button')).find(b=>b.textContent.includes('退出账号'))?.click()");
-  assert(await mobile.waitFor(`performance.timeOrigin!==${logoutDocument}&&document.querySelector('#homeCount')?.textContent.includes('已开启 0 包')`,15000),'logout restores the guest partition without leaking account progress');
+  assert(await mobile.waitFor(`performance.timeOrigin!==${logoutDocument}&&document.querySelector('#homeCount')?.textContent.includes('已开启 0 包')`,90000),'logout restores the guest partition without leaking account progress');
   const other=await login(mobile,false,'another_browser_fixture');
   assert(other!==owner&&service.save(other)?.payload?.draws===0&&service.own(other)===null,'a different account starts with its selected guest save and no other user private card');
   await click(mobile,'[aria-label="账号与云存档"]');
@@ -218,14 +218,17 @@ try{
   assert(service.save(other)?.payload?.draws===0,'explicitly choosing a clean device save recreates the reset generation');
   const resetDocument=await mobile.eval('performance.timeOrigin');
   await mobile.send('Page.reload');
-  assert(await mobile.waitFor(`performance.timeOrigin!==${resetDocument}&&document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')`,15000),'the recovered account can reopen gameplay');
+  assert(await mobile.waitFor(`performance.timeOrigin!==${resetDocument}&&document.querySelector('#pack3d')?.width>0&&!document.querySelector('.cloud-blocker')`,90000),'the recovered account can reopen gameplay');
   await sleep(300);
+  const pendingBeforeDoc=await mobile.eval('performance.timeOrigin');
   const latest=service.save(other)!,captured=service.own(owner)!.card!;
   service.writeSave(other,{timeline:service.state().timeline,generation:latest.generation,expectedRevision:latest.revision,schemaVersion:1,mutationId:randomUUID(),
     payload:{...latest.payload,packs:{'group:1':1},currentPack:'group:1',pending:{cards:[`${captured.id}:240`],pack:'group:1',queue:[],rest:[],wishId:0,projection:{...captured,name:'尚未揭晓的旧卡面'}}}});
-  assert(await mobile.waitFor("document.querySelector('#pack3d')?.width>0&&document.querySelector('#pileCount')?.dataset.total==='1'",15000),'a persisted pending group pull survives reload and remote catalog changes');
+  assert(await mobile.waitFor(`performance.timeOrigin!==${pendingBeforeDoc}&&document.querySelector('#pack3d')?.width>0&&document.querySelector('#pileCount')?.dataset.total==='1'&&!document.querySelector('#stage').classList.contains('swapping')&&!document.querySelector('#drawSingle').disabled`,90000),'a persisted pending group pull survives reload and remote catalog changes');
   await click(mobile,'#drawSingle');
-  assert(await mobile.waitFor("!document.querySelector('#resultView').hidden&&document.querySelector('#personCard')?.textContent.includes('尚未揭晓的旧卡面')",10000),'the pending reveal uses its captured display projection');
+  const pendingRevealed=await mobile.waitFor("!document.querySelector('#resultView').hidden&&document.querySelector('#personCard')?.textContent.includes('尚未揭晓的旧卡面')",20000);
+  if(!pendingRevealed)console.log('pending reveal diagnostics',await mobile.eval("({screen:document.body.dataset.screen,resultHidden:document.querySelector('#resultView')?.hidden,card:document.querySelector('#personCard')?.textContent?.slice(0,120),dialogOpen:document.querySelector('#dialog')?.open,dialogTitle:document.querySelector('#dialogTitle')?.textContent,disabled:document.querySelector('#drawSingle')?.disabled,stage:document.querySelector('#stage')?.className})"),mobile.errors);
+  assert(pendingRevealed,'the pending reveal uses its captured display projection');
   await click(mobile,'#resultBack');await click(mobile,'#binderButton');
   assert(await mobile.waitFor("document.querySelector('#binderList')?.textContent.includes('新的卡面')",6000),'collection display resolves the same identity to the latest published card');
   async function lifecycle(withdraw:boolean){

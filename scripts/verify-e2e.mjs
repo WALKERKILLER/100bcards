@@ -28,7 +28,8 @@ try {
   // 1. Desktop 1280x860 boot, fonts, WebGL pack, dialog attribute
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
   await cdp.send('Page.navigate', { url });
-  await sleep(1600);
+  await cdp.waitFor("document.querySelector('#pack3d')?.width > 0 && !!document.getElementById('drawSingle') && !!document.getElementById('drawMany')", 90000);
+  await sleep(300);
 
   const boot = await cdp.eval(`(async () => {
     await document.fonts.ready;
@@ -218,6 +219,7 @@ try {
   assert(await cdp.eval(`document.getElementById('groupViewTitle')?.textContent === '群友卡池管理台' && document.querySelectorAll('.grp-roster-item').length === 1`), 'admin console unlocks with valid passphrase and lists member');
 
   // 9. Desktop pack rail scrolling & single-pull skip animation
+  const beforeRailDoc = await cdp.eval(`performance.timeOrigin`);
   await cdp.eval(`(() => {
     const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
     raw.packs = {
@@ -230,7 +232,7 @@ try {
     localStorage.setItem('human-archive-pixel-2', JSON.stringify(raw));
   })()`);
   await cdp.send('Page.reload');
-  await sleep(1400);
+  await cdp.waitFor(`performance.timeOrigin !== ${beforeRailDoc} && document.querySelector('#pack3d')?.width > 0 && document.getElementById('tray')?.scrollWidth > document.getElementById('tray')?.clientWidth && !document.getElementById('trayNext').hidden && !document.getElementById('trayNext').disabled`, 90000);
   const railCheck = await cdp.eval(`(() => {
     const tray = document.getElementById('tray');
     const shell = document.getElementById('trayShell');
@@ -248,14 +250,15 @@ try {
   })()`);
   assert(railCheck.overflow && railCheck.navVisible && railCheck.afterWheel > railCheck.before, `desktop pack rail exposes nav controls and scrolls horizontally via wheel (${JSON.stringify(railCheck)})`);
 
+  await cdp.waitFor(`!document.getElementById('trayNext').disabled`, 6000);
   await cdp.eval(`document.getElementById('trayNext').click()`);
-  await sleep(400);
+  await cdp.waitFor(`Math.round(document.getElementById('tray').scrollLeft) > ${railCheck.afterWheel}`, 8000);
   const afterNext = await cdp.eval(`Math.round(document.getElementById('tray').scrollLeft)`);
   assert(afterNext > railCheck.afterWheel, `desktop pack rail #trayNext scrolls right (${afterNext}px)`);
 
   await cdp.eval(`document.getElementById('drawSingle').click()`);
-  await cdp.waitFor(`!document.getElementById('resultView').hidden`, 4000);
-  await sleep(80);
+  await cdp.waitFor(`!document.getElementById('resultView').hidden`, 10000);
+  await cdp.waitFor(`!document.getElementById('singleSkipBtn').hidden`, 4000);
   const singleSkipOk = await cdp.eval(`(() => {
     const btn = document.getElementById('singleSkipBtn');
     const wasVisible = !btn.hidden;
@@ -271,9 +274,9 @@ try {
   await cdp.eval(`document.getElementById('resultSkipToggle').click()`);
   await sleep(100);
   await cdp.eval(`document.getElementById('againButton').click()`);
-  await sleep(250);
+  await cdp.waitFor(`!document.getElementById('homeView').hidden && !document.getElementById('drawSingle').disabled`, 6000);
   await cdp.eval(`document.getElementById('drawSingle').click()`);
-  await sleep(140);
+  await cdp.waitFor(`!document.getElementById('resultView').hidden && !document.querySelector('.cta-row')?.classList.contains('waiting')`, 6000);
   const instantSingle = await cdp.eval(`({
     visible: !document.getElementById('resultView').hidden,
     ctaReady: !document.querySelector('.cta-row')?.classList.contains('waiting'),
@@ -283,33 +286,40 @@ try {
 
   // Replay Group Summon Ceremony still plays and completes even when single-pull skipAnim is enabled
   await cdp.eval(`document.getElementById('againButton').click()`);
-  await sleep(200);
+  await cdp.waitFor(`!document.getElementById('homeView').hidden`, 6000);
   await cdp.eval(`document.getElementById('groupEntryButton').click()`);
-  await sleep(200);
+  await cdp.waitFor(`!!document.querySelector('[data-grp-tab="admin"]')`, 6000);
   await cdp.eval(`document.querySelector('[data-grp-tab="admin"]')?.click()`);
-  await sleep(200);
+  await cdp.waitFor(`!!document.querySelector('[data-grp-view]')`, 6000);
   await cdp.eval(`document.querySelector('[data-grp-view]')?.click()`);
-  await sleep(200);
+  await cdp.waitFor(`!!document.querySelector('[data-grp-action="replay"]')`, 6000);
   await cdp.eval(`document.querySelector('[data-grp-action="replay"]')?.click()`);
-  await sleep(220);
-  const replayOpened = await cdp.eval(`(() => {
-    const ov = document.getElementById('groupSummon');
-    return !!ov && !ov.hidden && ov.classList.contains('active');
-  })()`);
+  const replayOpened = await cdp.waitFor(`(() => { const ov = document.getElementById('groupSummon'); return !!ov && !ov.hidden && ov.classList.contains('active'); })()`, 4000);
   assert(replayOpened, 'group summon replay still plays when single-pull skipAnim is enabled');
-  await sleep(2650);
-  const replayFinished = await cdp.eval(`(() => {
-    const ov = document.getElementById('groupSummon');
-    return !!ov && ov.hidden && !!document.getElementById('grpShowcaseCard');
-  })()`);
+  const replayFinished = await cdp.waitFor(`(() => { const ov = document.getElementById('groupSummon'); return !!ov && ov.hidden && !!document.getElementById('grpShowcaseCard'); })()`, 8000);
   assert(replayFinished, 'group summon replay completes cleanly without getting stuck');
   await cdp.eval(`document.getElementById('groupBack')?.click()`);
   await sleep(150);
   await cdp.eval(`document.getElementById('groupBack')?.click()`);
-  await sleep(200);
+  await cdp.waitFor(`!document.getElementById('homeView').hidden`, 6000);
+
+  // 9b. Daily Stranger Letter inside Gift dialog
+  await cdp.eval(`document.getElementById('giftButton')?.click()`);
+  await cdp.waitFor(`document.getElementById('dialog')?.open && !!document.querySelector('[data-gift="letter"]')`, 6000);
+  const beforeLetterKeys = await cdp.eval(`JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}').keys?.length || 0`);
+  await cdp.eval(`document.querySelector('[data-gift="letter"]')?.click()`);
+  await cdp.waitFor(`!document.getElementById('resultView').hidden`, 8000);
+  const afterLetter = await cdp.eval(`(() => {
+    const s = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
+    return { keys: s.keys?.length || 0, gifts: s.trophy?.n?.gifts || 0, hasLetterDay: !!s.giftDay?.letter };
+  })()`);
+  assert(afterLetter.keys === beforeLetterKeys + 1 && afterLetter.gifts >= 1 && afterLetter.hasLetterDay, `daily stranger letter grants an unowned card and increments Gifts trophy (${JSON.stringify(afterLetter)})`);
+  await cdp.eval(`document.getElementById('resultBack')?.click()`);
+  await cdp.waitFor(`!document.getElementById('homeView').hidden`, 6000);
 
   // 10. Legacy localStorage reload persistence & Mobile 430x900 sticky bottom bar
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 430, height: 900, deviceScaleFactor: 2, mobile: true });
+  const beforeMobileDoc = await cdp.eval(`performance.timeOrigin`);
   await cdp.eval(`(() => {
     const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
     raw.packs = raw.packs || {};
@@ -317,14 +327,14 @@ try {
     localStorage.setItem('human-archive-pixel-2', JSON.stringify(raw));
   })()`);
   await cdp.send('Page.reload');
-  await sleep(1500);
+  await cdp.waitFor(`performance.timeOrigin !== ${beforeMobileDoc} && document.querySelector('#pack3d')?.width > 0 && !document.getElementById('drawMany').disabled`, 90000);
   const persistedRoster = await cdp.eval(`JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}').groupRoster?.length || 0`);
   assert(persistedRoster === 1, 'localStorage save (human-archive-pixel-2) persists cleanly across reload');
 
   await cdp.eval(`document.getElementById('drawMany').click()`);
-  await sleep(450);
+  await cdp.waitFor(`!document.getElementById('multiCeremony').hidden`, 8000);
   await cdp.eval(`document.getElementById('mcSkip')?.click()`);
-  await sleep(450);
+  await cdp.waitFor(`!document.getElementById('multiView').hidden && document.querySelectorAll('#multiList .mcard-front .binder-card').length === 10`, 8000);
   await cdp.eval(`document.getElementById('multiSkip')?.click()`);
   await sleep(350);
   const sticky = await cdp.eval(`(() => {
