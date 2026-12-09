@@ -107,7 +107,16 @@ try {
   // 5. Trophy view & Data dialog
   await cdp.eval(`document.getElementById('trophyButton').click()`);
   await sleep(350);
-  assert(await cdp.eval(`!document.getElementById('trophyView').hidden && document.querySelectorAll('#trophyList > *').length > 0`), 'trophy view renders achievement list');
+  const trophyCheck = await cdp.eval(`(() => {
+    const text = document.getElementById('trophyList')?.textContent || '';
+    const expected = ['名流','有梗','面基','十六型','十二宫','照镜子','偏科','天选','倒霉蛋','尾声','暮年','全才','纯白','心愿','同龄人','新世纪','重逢'];
+    return {
+      visible: !document.getElementById('trophyView').hidden,
+      count: document.querySelectorAll('#trophyList > *').length,
+      missing: expected.filter(name => !text.includes(name)),
+    };
+  })()`);
+  assert(trophyCheck.visible && trophyCheck.count >= 62 && trophyCheck.missing.length === 0, `trophy view renders all ${trophyCheck.count} achievement tracks including 17 new tracks`);
 
   await cdp.eval(`document.getElementById('dataButton').click()`);
   await sleep(250);

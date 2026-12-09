@@ -45,6 +45,9 @@ import {
 import {
   coldStreakWeights, coldStreakInfo, pickWeightedKind,
 } from '../core/luck-momentum';
+import {
+  NEW_TROPHY_IDS_V2, evaluateCardTrophyFlags, countReunions, shouldSilentBackfillTrack,
+} from '../core/trophy-metrics';
 
 let booted = false;
 let activeHooks = {};
@@ -6265,7 +6268,7 @@ function load(){
     const currentPack=validPackKey(raw.currentPack)&&packs[raw.currentPack]?raw.currentPack:(Object.keys(packs)[0]??'base:1');
     const rm=raw.market,str=v=>typeof v==='string'?v.slice(0,24):'';
     const market=rm&&Array.isArray(rm.offers)&&rm.offers.length===6&&rm.offers.every(validPackKey)?{slot:str(rm.slot),offers:rm.offers.slice(),claimed:Array.isArray(rm.claimed)?rm.claimed.filter(i=>Number.isInteger(i)&&i>=0&&i<6):[],goldClaimLevel:readGoldClaimLevel(rm),groupClaimLevel:readGroupClaimLevel(rm),memeClaimLevel:readMemeClaimLevel(rm),baseAt:Number.isFinite(rm.baseAt)?rm.baseAt:0}:null;
-    const rt=raw.trophy,cnt=v=>Number.isSafeInteger(v)&&v>=0?v:0,cmap=(o,max)=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([k,v])=>k.length<12&&Number.isSafeInteger(v)&&v>=0&&v<max).slice(0,80));
+    const rt=raw.trophy,cnt=v=>Number.isSafeInteger(v)&&v>=0?v:0,cmap=(o,max)=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([k,v])=>k.length<16&&Number.isSafeInteger(v)&&v>=0&&v<max).slice(0,120));
     const trophy=rt&&typeof rt==='object'?{seen:cmap(rt.seen,20),n:rt.n&&typeof rt.n==='object'?cmap(rt.n,1e9):null,legacy:rt.n?undefined:{market:cnt(rt.market),gifts:cnt(rt.gifts),ads:cnt(rt.ads),streak:cnt(rt.streak)},kinds:Array.isArray(rt.kinds)?rt.kinds.filter(k=>typeof k==='string'&&!!PACK_KINDS[k]).slice(0,200):[],day:typeof rt.day==='string'?rt.day.slice(0,12):''}:null;
     const level=raw.level&&Number.isSafeInteger(raw.level.lv)&&raw.level.lv>=1&&Number.isInteger(raw.level.charge)&&raw.level.charge>=0&&raw.level.charge<10?{lv:raw.level.lv,charge:raw.level.charge,tints:Array.isArray(raw.level.tints)?raw.level.tints.slice(0,raw.level.charge).map(t=>Math.max(0,Math.min(4,t|0))):[]}:{lv:1,charge:0,tints:[]};
     const freeUsed=Array.isArray(raw.freeUsed)?raw.freeUsed.filter(k=>typeof k==='string'&&k.length<20).slice(0,20):[];
@@ -6484,6 +6487,13 @@ const I18N_PATS=[
   ['g_twin',/^([\d,]+) 次在一包里开出 2 张以上 SR$/],['g_hot',/^连续 ([\d,]+) 包都开出 R 以上$/],['g_dry',/^连续 ([\d,]+) 包只开出 N$/],['g_night',/^在 23:00–05:00 开启 ([\d,]+) 包$/],
   ['g_dawn',/^在 05:00–09:00 开启 ([\d,]+) 包$/],['g_streak',/^连续 ([\d,]+) 天开包$/],['g_market',/^在市场领取 ([\d,]+) 包$/],['g_refresh',/^刷新货架 ([\d,]+) 次$/],
   ['g_past',/^回忆起 ([\d,]+) 个前世$/],['g_namesake',/^找到 ([\d,]+) 个同名的人$/],['g_fav',/^收藏 ([\d,]+) 张卡$/],['g_shares',/^分享 ([\d,]+) 次卡片$/],['g_gifts',/^领取 ([\d,]+) 份礼物$/],
+  ['g_famous',/^收集 ([\d,]+) 位历史名人$/],['g_meme',/^收集 ([\d,]+) 位迷因角色$/],
+  ['g_meetup',/^收集 ([\d,]+) 位不同的群友$/],['g_mbti',/^收集 ([\d,]+) 种不同 MBTI 的群友$/],['g_zodiac',/^收集 ([\d,]+) 个不同星座的群友$/],
+  ['g_lopsided',/^拥有 ([\d,]+) 张单项 ≥ 90 且另一项 ≤ 15 的卡$/],['g_blessed',/^拥有 ([\d,]+) 张运气达到 95 的卡$/],['g_jinxed',/^拥有 ([\d,]+) 张运气不高于 5 的卡$/],
+  ['g_twilight',/^收集 ([\d,]+) 位抽到时距生命终点不足 1 年的人$/],['g_elderAge',/^收集 ([\d,]+) 位抽到时已年满 80 岁的人$/],
+  ['g_polymath',/^拥有 ([\d,]+) 张带 5 个以上天赋的卡$/],['g_blank',/^拥有 ([\d,]+) 张六项属性均 ≤ 45 且无天赋的卡$/],
+  ['g_wishes',/^收集 ([\d,]+) 种不同的愿望$/],['g_cohort',/^收集 ([\d,]+) 位同一年出生的人$/],['g_y2k',/^收集 ([\d,]+) 位 2000 年以后出生的人$/],
+  ['g_reunion',/^收集 ([\d,]+) 对同一人物不同年龄的卡$/],
   ['g_total',/^获得 ([\d,]+) 个奖杯$/],
   ['expGain',/^(.+) exp\+([\d,]+)$/],['pastOf',/^(.+)的前世是：$/],
   ['packN',/^(.+包) ([\d,]+)张$/],['rarePack',/^稀有(.+)包$/],['pack',/^(.+)包$/], // the generic ones last
@@ -6682,6 +6692,10 @@ I18N.en={ready:true,words:{
   '强健':'Strong','聪慧':'Brilliant','喜乐':'Joyful','闻名':'Famous','俊美':'Good-looking','尝鲜':'Taster','豪气':'High Roller','淘金':'Gold Digger','识货':'Connoisseur',
   '双喜':'Double Luck','欧气':'Hot Streak','非酋':'Cold Streak','夜猫子':'Night Owl','早起':'Early Bird','常来':'Regular','常客':'Shopper','挑剔':'Picky','前世':'Past Lives','同名':'Namesakes',
   '心头好':'Favorites','支持':'Supporter',
+  '名流':'Legends','有梗':'Meme Collector','面基':'Meetup','十六型':'16 Types','十二宫':'Zodiac','照镜子':'Mirror Image',
+  '偏科':'Lopsided','天选':'Charmed','倒霉蛋':'Jinxed','尾声':'Final Year','暮年':'Golden Years','全才':'Renaissance','纯白':'Blank Slate',
+  '心愿':'Wishes','同龄人':'Same Year','新世纪':'New Century','重逢':'Reunion','抽到自己录入的群友卡':'Draw your own group card',
+  '新奖杯解锁':'New Trophies',
 },pats:{
   lv:'Lv $1',lvSplash:'Lv $1',pts:'$1 pts',cards:'$1 cards',times:'×$1',countX:'×$1',packN:'$1 · $2 cards',rarePack:'Rare $1 Pack',pack:'$1 Pack',
   bornDBC:(y,m,d)=>`Born ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${d}, ${y} BC`,bornD:(y,m,d)=>`Born ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${d}, ${y}`,yearAD:'$1',yearsM:'y $1 mo',quote:'“$1”',rankOf:'#$1 of $2',rankN:'#$1',peopleN:'$1 people',beyond:'Above $1% of humans.',tooEarly:'$1 only appears around $2.',
@@ -6693,7 +6707,12 @@ I18N.en={ready:true,words:{
   g_peak:'$1 cards with an SSR attribute',g_hex:'$1 cards with all six attributes 60+',g_attr:'$1 cards with $2 at R',g_kinds:'Open $1 kinds of packs',g_ten:'Open $1 ten-card packs',
   g_gold:'Open $1 Gold Packs',g_blue:'Open $1 rare-type packs',g_twin:'2+ SR in one pack, $1 times',g_hot:'R or better in $1 packs in a row',g_dry:'Only N in $1 packs in a row',
   g_night:'Open $1 packs between 23:00 and 05:00',g_dawn:'Open $1 packs between 05:00 and 09:00',g_streak:'Open packs $1 days in a row',g_market:'Claim $1 packs at the Market',g_refresh:'Refresh the shelf $1 times',
-  g_past:'Recall $1 past lives',g_namesake:'Find $1 namesakes',g_fav:'Favorite $1 cards',g_shares:'Share $1 cards',g_gifts:'Claim $1 gifts',g_total:'Earn $1 trophies',expGain:'$1 exp+$2',pastOf:'$1 in a past life:',
+  g_past:'Recall $1 past lives',g_namesake:'Find $1 namesakes',g_fav:'Favorite $1 cards',g_shares:'Share $1 cards',g_gifts:'Claim $1 gifts',
+  g_famous:'Collect $1 historical figures',g_meme:'Collect $1 meme characters',g_meetup:'Collect $1 distinct group friends',g_mbti:'Group friends across $1 MBTI types',g_zodiac:'Group friends across $1 zodiac signs',
+  g_lopsided:'$1 cards with one stat ≥ 90 and another ≤ 15',g_blessed:'$1 cards with Luck ≥ 95',g_jinxed:'$1 cards with Luck ≤ 5',
+  g_twilight:'$1 people within 1 year of life’s end',g_elderAge:'$1 people aged 80+ when drawn',g_polymath:'$1 cards with 5+ talents',g_blank:'$1 cards with all stats ≤ 45 and no talents',
+  g_wishes:'Collect $1 different wishes',g_cohort:'$1 people born in the same year',g_y2k:'$1 people born in or after 2000',g_reunion:'$1 same-person multi-age pairs',
+  g_total:'Earn $1 trophies',expGain:'$1 exp+$2',pastOf:'$1 in a past life:',
 }};
 
 // singular after a lone 1: "1 card", "1 pack"
@@ -10324,14 +10343,37 @@ const TROPHY_TRACKS=[
   {id:'shares',name:'分享',goal:n=>`分享 ${n} 次卡片`,steps:[[1,TW],[5,TB],[20,TP],[50,TO],[60,TX]],value:s=>tn('shares')},
   {id:'gifts',name:'礼物',goal:n=>`领取 ${n} 份礼物`,steps:[[1,TB],[5,TP],[15,TO],[24,TX]],value:s=>tn('gifts')},
   {id:'ads',retired:true,name:'支持',goal:n=>`${n} 次`,steps:[[3,TW],[10,TB],[30,TP],[80,TO],[120,TX]],value:s=>tn('ads')},
-  {id:'total',name:'奖杯',goal:n=>`获得 ${n} 个奖杯`,steps:[[20,TW],[50,TB],[90,TP],[140,TO],[190,TX]],value:s=>s.total},
+  {id:'famous',name:'名流',goal:n=>`收集 ${n} 位历史名人`,steps:[[1,TW],[8,TB],[25,TP],[60,TO],[120,TX]],value:s=>s.famous},
+  {id:'meme',name:'有梗',goal:n=>`收集 ${n} 位迷因角色`,steps:[[1,TW],[5,TB],[15,TP],[30,TO],[45,TX]],value:s=>s.memes},
+  {id:'meetup',name:'面基',goal:n=>`收集 ${n} 位不同的群友`,steps:[[1,TB],[4,TP],[10,TO],[16,TX]],value:s=>s.groupPeople},
+  {id:'mbti',name:'十六型',goal:n=>`收集 ${n} 种不同 MBTI 的群友`,steps:[[2,TB],[4,TP],[6,TO],[8,TX]],value:s=>s.groupMbtis},
+  {id:'zodiac',name:'十二宫',goal:n=>`收集 ${n} 个不同星座的群友`,steps:[[2,TB],[5,TP],[8,TO],[11,TX]],value:s=>s.groupZodiacs},
+  {id:'mirror',name:'照镜子',goal:()=>'抽到自己录入的群友卡',steps:[[1,TX]],value:s=>s.mirror},
+  {id:'lopsided',name:'偏科',goal:n=>`拥有 ${n} 张单项 ≥ 90 且另一项 ≤ 15 的卡`,steps:[[1,TB],[5,TP],[15,TO],[35,TX]],value:s=>s.lopsided},
+  {id:'blessed',name:'天选',goal:n=>`拥有 ${n} 张运气达到 95 的卡`,steps:[[1,TB],[3,TP],[10,TO],[20,TX]],value:s=>s.blessed},
+  {id:'jinxed',name:'倒霉蛋',goal:n=>`拥有 ${n} 张运气不高于 5 的卡`,steps:[[1,TW],[5,TB],[15,TP],[35,TX]],value:s=>s.jinxed},
+  {id:'twilight',name:'尾声',goal:n=>`收集 ${n} 位抽到时距生命终点不足 1 年的人`,steps:[[1,TW],[10,TB],[35,TP],[80,TX]],value:s=>s.twilight},
+  {id:'elderAge',name:'暮年',goal:n=>`收集 ${n} 位抽到时已年满 80 岁的人`,steps:[[1,TW],[5,TB],[20,TP],[50,TX]],value:s=>s.octogenarian},
+  {id:'polymath',name:'全才',goal:n=>`拥有 ${n} 张带 5 个以上天赋的卡`,steps:[[1,TB],[3,TP],[10,TO],[25,TX]],value:s=>s.polymath},
+  {id:'blank',name:'纯白',goal:n=>`拥有 ${n} 张六项属性均 ≤ 45 且无天赋的卡`,steps:[[1,TW],[5,TB],[20,TP],[50,TX]],value:s=>s.blank},
+  {id:'wishes',name:'心愿',goal:n=>`收集 ${n} 种不同的愿望`,steps:[[25,TW],[70,TB],[130,TP],[200,TO],[260,TX]],value:s=>s.wishes},
+  {id:'cohort',name:'同龄人',goal:n=>`收集 ${n} 位同一年出生的人`,steps:[[3,TW],[6,TB],[12,TP],[20,TX]],value:s=>s.cohortMax},
+  {id:'y2k',name:'新世纪',goal:n=>`收集 ${n} 位 2000 年以后出生的人`,steps:[[10,TW],[40,TB],[120,TP],[260,TX]],value:s=>s.millennial},
+  {id:'reunion',name:'重逢',goal:n=>`收集 ${n} 对同一人物不同年龄的卡`,steps:[[1,TB],[3,TP],[8,TO],[15,TX]],value:s=>s.reunion},
+  {id:'total',name:'奖杯',goal:n=>`获得 ${n} 个奖杯`,steps:[[20,TW],[60,TB],[110,TP],[170,TO],[230,TX]],value:s=>s.total},
 ];
 const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.steps[k][1];
 const trophyMemo=new Map();
-const DERIVED_CACHE_KEY='100bcards-derived-v1:'+STORE;
+const DERIVED_CACHE_KEY='100bcards-derived-v2:'+STORE;
 const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads']);
 var trophyAcc=null;let trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
 function derivedGroupSig(){return cloudMode?'cloud:'+appliedPoolSig:groupRosterSig(activeGroupRoster());}
+function ownGroupCardId(){
+  if(!cloudMode)return 0;
+  const own=activeHooks.cloud?.getSnapshot?.()?.own;
+  if(!own)return 0;
+  return own.card?.id??(own.uid?GROUP_ID_BASE+own.uid:0);
+}
 function resetTrophyAcc(){
   trophyAcc=null;derivedCachedLen=0;
   if(trophyWarmTimer){clearTimeout(trophyWarmTimer);trophyWarmTimer=0;}
@@ -10349,7 +10391,7 @@ function persistDerivedCache(allowPartial=false){
       chars[i]=String(t);
     }
     const payload={
-      v:1,len:n,head:save.keys[0]||'',mid:save.keys[n>>1]||'',tail:save.keys[n-1]||'',
+      v:2,len:n,head:save.keys[0]||'',mid:save.keys[n>>1]||'',tail:save.keys[n-1]||'',
       groupSig:derivedGroupSig(),tiers:chars.join(''),
       acc:{
         tiers:trophyAcc.tiers.slice(0,5),attr:trophyAcc.attr.slice(0,6),famous:trophyAcc.famous,old:trophyAcc.old,now:trophyAcc.now,
@@ -10357,6 +10399,10 @@ function persistDerivedCache(allowPartial=false){
         genius:trophyAcc.genius,peak:trophyAcc.peak,hex:trophyAcc.hex,
         places:[...trophyAcc.places.entries()],roles:[...trophyAcc.roles],talents:[...trophyAcc.talents],
         eras:trophyAcc.eras.slice(0,5),placeMax:trophyAcc.placeMax,
+        memes:[...trophyAcc.memes],groupIds:[...trophyAcc.groupIds],groupMbtis:[...trophyAcc.groupMbtis],groupZodiacs:[...trophyAcc.groupZodiacs],
+        lopsided:trophyAcc.lopsided,blessed:trophyAcc.blessed,jinxed:trophyAcc.jinxed,twilight:trophyAcc.twilight,
+        octogenarian:trophyAcc.octogenarian,polymath:trophyAcc.polymath,blank:trophyAcc.blank,millennial:trophyAcc.millennial,
+        wishes:[...trophyAcc.wishes],birthYears:[...trophyAcc.birthYears.entries()],cohortMax:trophyAcc.cohortMax,
       },
     };
     if(activeHooks.onDerivedSave)activeHooks.onDerivedSave(payload);
@@ -10378,22 +10424,26 @@ function restoreDerivedCache(){
       if(!raw)return false;
       c=JSON.parse(raw);
     }
-    if(!c||c.v!==1||!Number.isInteger(c.len)||c.len<1||c.len>keys.length)return false;
+    if(!c||(c.v!==1&&c.v!==2)||!Number.isInteger(c.len)||c.len<1||c.len>keys.length)return false;
     if(c.head!==keys[0]||c.mid!==keys[c.len>>1]||c.tail!==keys[c.len-1])return false;
     if(typeof c.tiers!=='string'||c.tiers.length!==c.len||!c.acc)return false;
     const sameGroup=c.groupSig===derivedGroupSig()||c.groupSig===groupRosterSig(activeGroupRoster());
-    // Even if the cloud group pool updated, all immutable non-group card tiers remain valid!
+    // Even on v1->v2 upgrade or group pool update, all immutable non-group card tiers remain valid!
     for(let i=0;i<c.len;i++){
       if(!sameGroup&&isGroupCardKey(keys[i]))continue;
       const t=c.tiers.charCodeAt(i)-48;
       if(t>=0&&t<5)tierOfKey.set(keys[i],t);
     }
-    if(!sameGroup)return false;
+    if(!sameGroup||c.v!==2)return false;
     const a=c.acc;
     trophyAcc={
       len:c.len,tiers:a.tiers.slice(0,5),attr:a.attr.slice(0,6),famous:a.famous|0,old:a.old|0,now:a.now|0,
       elders:a.elders|0,century:a.century|0,babies:a.babies|0,gifted:a.gifted|0,genius:a.genius|0,peak:a.peak|0,hex:a.hex|0,
       places:new Map(a.places),roles:new Set(a.roles),talents:new Set(a.talents),eras:a.eras.slice(0,5),placeMax:a.placeMax|0,
+      memes:new Set(a.memes||[]),groupIds:new Set(a.groupIds||[]),groupMbtis:new Set(a.groupMbtis||[]),groupZodiacs:new Set(a.groupZodiacs||[]),
+      lopsided:a.lopsided|0,blessed:a.blessed|0,jinxed:a.jinxed|0,twilight:a.twilight|0,
+      octogenarian:a.octogenarian|0,polymath:a.polymath|0,blank:a.blank|0,millennial:a.millennial|0,
+      wishes:new Set(a.wishes||[]),birthYears:new Map(a.birthYears||[]),cohortMax:a.cohortMax|0,
     };
     if(!cachedTierCounts&&c.len===keys.length)cachedTierCounts=trophyAcc.tiers.slice();
     derivedCachedLen=c.len;
@@ -10405,13 +10455,25 @@ function createTrophyAcc(){
   return {
     len:0,tiers:[0,0,0,0,0],attr:[0,0,0,0,0,0],famous:0,old:0,now:0,elders:0,century:0,babies:0,gifted:0,genius:0,peak:0,hex:0,
     places:new Map(),roles:new Set(),talents:new Set(),eras:[0,0,0,0,0],placeMax:0,
+    memes:new Set(),groupIds:new Set(),groupMbtis:new Set(),groupZodiacs:new Set(),
+    lopsided:0,blessed:0,jinxed:0,twilight:0,octogenarian:0,polymath:0,blank:0,millennial:0,
+    wishes:new Set(),birthYears:new Map(),cohortMax:0,
   };
 }
 function foldTrophyKey(acc,key){
   let m=trophyMemo.get(key);
   if(!m){
-    try{const p=loadPerson(key);m={tier:p.tier,place:p.place,birth:p.birth,era:TROPHY_ERAS.filter(y=>p.birth>=y).length,life:p.life,age:p.age,role:p.role,hist:!!p.historical,attr:p.attributes.map(a=>a.tier),low:Math.min(...p.attributes.map(a=>a.score)),tags:p.tags.map(t=>[t.i,t.tier])};}
-    catch{m={tier:0,place:'',birth:0,era:2,life:0,age:999,role:'',hist:false,attr:[0,0,0,0,0,0],low:0,tags:[]};}
+    try{
+      const p=loadPerson(key);
+      const attrScores=p.attributes.map(a=>a.score);
+      const flags=evaluateCardTrophyFlags({
+        id:p.id,isGroup:!!p.isGroup,withdrawn:!!p.withdrawn,historical:p.historical,isMeme:MEME_IDS.has(p.id),
+        birth:p.birth,age:p.age,life:p.life,remaining:p.remaining,mbti:p.mbti,birthday:p.birthday,
+        wishId:save.cardWishes?.[key]||p.wishId||0,attrScores,tagCount:p.tags.length,
+      });
+      m={id:p.id,tier:p.tier,place:p.place,birth:p.birth,era:TROPHY_ERAS.filter(y=>p.birth>=y).length,life:p.life,age:p.age,role:p.role,attr:p.attributes.map(a=>a.tier),low:Math.min(...attrScores),tags:p.tags.map(t=>[t.i,t.tier]),flags};
+    }
+    catch{m={id:0,tier:0,place:'',birth:0,era:2,life:0,age:999,role:'',attr:[0,0,0,0,0,0],low:0,tags:[],flags:evaluateCardTrophyFlags({id:0,attrScores:[50,50,50,50,50,50],tagCount:0})};}
     trophyMemo.set(key,m);
   }
   if(!tierOfKey.has(key))tierOfKey.set(key,m.tier);
@@ -10421,7 +10483,15 @@ function foldTrophyKey(acc,key){
   if(pc>acc.placeMax)acc.placeMax=pc;
   acc.eras[m.era]++;
   acc.roles.add(m.role);
-  if(m.hist)acc.famous++;if(m.birth<-5000)acc.old++;if(m.birth>=1950)acc.now++;
+  const f=m.flags;
+  if(f.isFamous)acc.famous++;if(f.isMeme&&m.id)acc.memes.add(m.id);
+  if(f.isGroupMember&&m.id){acc.groupIds.add(m.id);if(f.mbti)acc.groupMbtis.add(f.mbti);if(f.zodiacId)acc.groupZodiacs.add(f.zodiacId);}
+  if(f.lopsided)acc.lopsided++;if(f.blessed)acc.blessed++;if(f.jinxed)acc.jinxed++;
+  if(f.twilight)acc.twilight++;if(f.octogenarian)acc.octogenarian++;if(f.polymath)acc.polymath++;if(f.blank)acc.blank++;if(f.millennial)acc.millennial++;
+  const wid=save.cardWishes?.[key]||f.wishId;
+  if(wid>0)acc.wishes.add(wid);
+  if(f.birthYear!==null){const yc=(acc.birthYears.get(f.birthYear)??0)+1;acc.birthYears.set(f.birthYear,yc);if(yc>acc.cohortMax)acc.cohortMax=yc;}
+  if(m.birth<-5000)acc.old++;if(m.birth>=1950)acc.now++;
   if(m.life>=960)acc.elders++;if(m.life>=1200)acc.century++;if(m.age<12)acc.babies++;
   for(let i=0;i<m.attr.length;i++)if(m.attr[i]>=1)acc.attr[i]++;
   if(m.attr.some(t=>t>=3))acc.peak++;if(m.low>=60)acc.hex++;
@@ -10429,10 +10499,16 @@ function foldTrophyKey(acc,key){
   for(const [i,t] of m.tags){acc.talents.add(i);if(t>=3)acc.genius++;}
 }
 function trophyStatsFromAcc(a){
+  const ownId=ownGroupCardId();
   return {
     tiers:a.tiers,attr:a.attr,famous:a.famous,old:a.old,now:a.now,elders:a.elders,century:a.century,babies:a.babies,
     gifted:a.gifted,genius:a.genius,peak:a.peak,hex:a.hex,total:0,
     places:a.places.size,placeMax:a.placeMax,eraMin:Math.min(...a.eras),roles:a.roles.size,talents:a.talents.size,
+    memes:a.memes.size,groupPeople:a.groupIds.size,groupMbtis:a.groupMbtis.size,groupZodiacs:a.groupZodiacs.size,
+    mirror:ownId>0&&a.groupIds.has(ownId)?1:0,
+    lopsided:a.lopsided,blessed:a.blessed,jinxed:a.jinxed,twilight:a.twilight,octogenarian:a.octogenarian,
+    polymath:a.polymath,blank:a.blank,millennial:a.millennial,
+    wishes:a.wishes.size,cohortMax:a.cohortMax,reunion:countReunions(save.keys),
   };
 }
 function trophyStats(){
@@ -10526,12 +10602,23 @@ function checkTrophies(quiet=false,fastTrackId=null){
     return null;
   }
   const states=trophyStates();let changed=false;
+  const hasPriorHistory=Object.keys(save.trophy.seen).some(id=>!NEW_TROPHY_IDS_V2.has(id));
+  let retroUnlocked=0;
   for(const s of states){
-    const seen=save.trophy.seen[s.track.id]??0;
+    const id=s.track.id;
+    if(shouldSilentBackfillTrack(hasPriorHistory,save.trophy.seen,id)){
+      save.trophy.seen[id]=s.reached;changed=true;
+      retroUnlocked+=s.reached;
+      continue;
+    }
+    const seen=save.trophy.seen[id]??0;
     if(s.reached>seen){
-      save.trophy.seen[s.track.id]=s.reached;changed=true;
+      save.trophy.seen[id]=s.reached;changed=true;
       if(!quiet){for(let step=seen;step<s.reached;step++){const tier=stepGrade(s.track,step),before=save.level.lv;gainExp(tier);if(save.level.lv>before)trophyUpgradePending=true;dockCharges.push(chargeItem(tier,'dock','奖杯'));}bannerQueue.push({track:s.track,level:s.reached-1});}
     }
+  }
+  if(retroUnlocked>0&&!quiet){
+    bannerQueue.push({track:{name:D('新奖杯解锁','New Trophies'),goal:()=>D(`已自动追溯点亮 ${retroUnlocked} 个新奖杯`,`Retroactively unlocked ${retroUnlocked} new trophies`),steps:[[1,TX]]},level:0});
   }
   if(changed){storeSave();nextBanner();flushTrophyExp();}
   if(screen==='trophy')renderTrophies(states);
