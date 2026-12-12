@@ -48,6 +48,9 @@ import {
 import {
   NEW_TROPHY_IDS_V2, evaluateCardTrophyFlags, countReunions, shouldSilentBackfillTrack,
 } from '../core/trophy-metrics';
+import {
+  isMultiEligiblePack, orderOwnedPacks, pickNextPackAfterMulti,
+} from '../core/pack-order';
 
 let booted = false;
 let activeHooks = {};
@@ -9050,7 +9053,7 @@ const tray=byId('tray'),trayWrap=byId('trayWrap');
 var chestIncoming={}; // packs out of a chest that are still in the air
 const shownCount=key=>Math.max(0,(save.packs[key]??0)-(chestIncoming[key]??0));
 const packCountLabel=key=>'×'+shownCount(key);
-function ownedPacks(){const keys=Object.keys(save.packs).filter(key=>save.packs[key]>0);return keys.includes('base:1')?['base:1',...keys.filter(k=>k!=='base:1')]:keys;}
+function ownedPacks(){return orderOwnedPacks(save.packs,{prioritizeMulti:multiOn()});}
 const hasPack=()=>save.packs[save.currentPack]>0;
 function renderTray(){
   const others=ownedPacks().filter(key=>key!==save.currentPack),wanted=new Set(others);
@@ -9074,9 +9077,10 @@ function renderTray(){
       mountMiniPack(slot.querySelector('canvas'),key,i*1.7,i%2?.07:-.07);added=true;
     }else if(tray.children[i]!==slot){tray.insertBefore(slot,tray.children[i]||null);}
     if(slot.style.getPropertyValue('--i')!==String(i))slot.style.setProperty('--i',i);
-    const count=slot.querySelector('.tray-count'),label=packCountLabel(key),visibility=shownCount(key)?'':'hidden';
+    const visibleCount=shownCount(key),count=slot.querySelector('.tray-count'),label='×'+visibleCount,visibility=visibleCount?'':'hidden';
     if(count.textContent!==label)count.textContent=label;
     if(slot.style.visibility!==visibility)slot.style.visibility=visibility;
+    slot.classList.toggle('tray-multi',multiOn()&&isMultiEligiblePack(key,visibleCount));
   }
   // No warming/texture upload/thumbnail reconstruction just because the player returns home.
   if(added)warmPackLabels(ownedPacks());
@@ -9087,7 +9091,15 @@ const COST_PACK_ICO='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="
 const CARD_BACK_SVG='<svg viewBox="0 0 64 80" fill="none" aria-hidden="true"><rect x="8" y="8" width="48" height="64" rx="5" stroke="currentColor" stroke-width="1.5" opacity=".45"/><path d="M32 20 35.8 34.2 50 38 35.8 41.8 32 56 28.2 41.8 14 38 28.2 34.2Z" fill="currentColor" opacity=".9"/><circle cx="32" cy="38" r="13" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 3" opacity=".55"/></svg>';
 const MULTI_KEY='archive-multi';
 function multiOn(){try{return localStorage.getItem(MULTI_KEY)!=='off';}catch{return true;}}
-function setMulti(on){try{localStorage.setItem(MULTI_KEY,on?'on':'off');}catch{}updateDrawRow();}
+function setMulti(on){
+  try{localStorage.setItem(MULTI_KEY,on?'on':'off');}catch{}
+  if(on&&!isMultiEligiblePack(save.currentPack,save.packs[save.currentPack]??0)){
+    const nextMulti=ownedPacks().find(k=>isMultiEligiblePack(k,save.packs[k]??0));
+    if(nextMulti&&nextMulti!==save.currentPack){save.currentPack=nextMulti;storeSave();}
+  }
+  syncCurrentPack();
+  updateDrawRow();
+}
 function skipAnimOn(){return save.skipAnim===true;}
 function syncSkipAnimUI(){
   const on=skipAnimOn();
@@ -9430,7 +9442,8 @@ function drawMany(){
     cards.push(...people);
   }
   save.packs[packKey]-=count;
-  if(!save.packs[packKey]){delete save.packs[packKey];save.currentPack=ownedPacks()[0]??'base:1';}
+  if(!save.packs[packKey])delete save.packs[packKey];
+  save.currentPack=pickNextPackAfterMulti(save.packs,packKey,multiOn());
   if(save.pending?.pack===packKey){pending=null;save.pending=null;}
   addCharge(cards.map(p=>p.tier));
   multiCards=cards;multiNewSet=newSet;multiPacks=count;multiKey=packKey;multiBreakout=bestBreakout;multiGapCount=gapHits;
@@ -9492,9 +9505,16 @@ function renderMulti(animate=false){
   const againBadge=byId('multiAgainBadge');
   againBadge.hidden=!canAgain;
   if(canAgain)againBadge.textContent=left>=10?D('✦ 10连','✦ 10×'):D(`✦ ${left}连`,`✦ ${left}×`);
-  byId('multiAgainLabel').textContent=canAgain?(left>=10?D('再抽十连','10-Pull Again'):D(`再抽${left}连`,`${left}-Pull Again`)):D('卡包不足','Low Packs');
+  const chainedNext=canAgain&&!!multiKey&&save.currentPack!==multiKey;
+  byId('multiAgainLabel').textContent=canAgain
+    ?(chainedNext
+      ?(left>=10?D('继续十连','Next 10-Pull'):D(`继续${left}连`,`Next ${left}-Pull`))
+      :(left>=10?D('再抽十连','10-Pull Again'):D(`再抽${left}连`,`${left}-Pull Again`)))
+    :D('卡包不足','Low Packs');
   byId('multiAgainCost').innerHTML=canAgain
-    ?`${COST_PACK_ICO}<span>×${left} · ${D('余','Left ')}${number(owned)}</span>`
+    ?(chainedNext
+      ?`${COST_PACK_ICO}<span>${safe(localizedText(packKind(save.currentPack).name))} · ×${left}</span>`
+      :`${COST_PACK_ICO}<span>×${left} · ${D('余','Left ')}${number(owned)}</span>`)
     :`<span>${safe(locked?D('仅限单抽','Single only'):D('需 ≥2 包','Need 2+'))}</span>`;
   byId('multiHomeTitle').textContent=D('返回主页','Home');
   byId('multiHomeSub').innerHTML=`<span>${safe(D('回到卡包台','Back to Stage'))}</span>`;
@@ -10225,13 +10245,13 @@ function chestLoopFrame(now){
 }
 function chestLand(key,to,tier){
   chestIncoming[key]=Math.max(0,(chestIncoming[key]??0)-1);
-  if(to.slot){const c=to.slot.querySelector('.tray-count');c.textContent=packCountLabel(key);to.slot.style.visibility='';to.slot.classList.remove('landed');void to.slot.offsetWidth;to.slot.classList.add('landed');}
+  if(to.slot){const visibleCount=shownCount(key),c=to.slot.querySelector('.tray-count');c.textContent='×'+visibleCount;to.slot.style.visibility='';to.slot.classList.toggle('tray-multi',multiOn()&&isMultiEligiblePack(key,visibleCount));to.slot.classList.remove('landed');void to.slot.offsetWidth;to.slot.classList.add('landed');}
   else{if(pack3d.packKey!==save.currentPack)syncCurrentPack();else renderPile();}
   chestBurst(to.rect.x+to.rect.w/2,to.rect.y+to.rect.h/2,tier,!!to.big);
   sfx('flip');
 }
 function setChestLock(on){chestBusy=on;document.body.classList.toggle('chest-collecting',on);if(on)levelChest.setAttribute('aria-busy','true');else levelChest.removeAttribute('aria-busy');}
-function chestIdle(){if(chestFx.flights.length||chestFx.queue.length||chestFx.timer)return;chestFx.nextAt=0;chestUnlaunched=0;if(chestBusy){setChestLock(false);renderChest();}}
+function chestIdle(){if(chestFx.flights.length||chestFx.queue.length||chestFx.timer)return;chestFx.nextAt=0;chestUnlaunched=0;if(chestBusy){setChestLock(false);renderChest();renderTray();updateDrawRow();}}
 // One batch scheduler: every queued pack starts 500ms after the previous launch.
 function chestSchedule(){
   if(chestFx.timer||!chestFx.queue.length)return;

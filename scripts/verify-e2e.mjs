@@ -242,6 +242,16 @@ try {
   })()`);
   await cdp.send('Page.reload');
   await cdp.waitFor(`performance.timeOrigin !== ${beforeRailDoc} && document.querySelector('#pack3d')?.width > 0 && document.getElementById('tray')?.scrollWidth > document.getElementById('tray')?.clientWidth && !document.getElementById('trayNext').hidden && !document.getElementById('trayNext').disabled`, 90000);
+  const railOrderCheck = await cdp.eval(`(() => {
+    const order = [...document.querySelectorAll('#tray .tray-pack')].map(el => ({
+      pack: el.dataset.pack,
+      multi: el.classList.contains('tray-multi'),
+    }));
+    const firstSingle = order.findIndex(x => !x.multi);
+    const lastMulti = order.reduce((acc, x, idx) => (x.multi ? idx : acc), -1);
+    return { order: order.slice(0, 6), firstSingle, lastMulti };
+  })()`);
+  assert(railOrderCheck.lastMulti >= 0 && (railOrderCheck.firstSingle === -1 || railOrderCheck.lastMulti < railOrderCheck.firstSingle), `desktop pack rail places all multi-pullable packs ahead of single packs (${JSON.stringify(railOrderCheck)})`);
   const railCheck = await cdp.eval(`(() => {
     const tray = document.getElementById('tray');
     const shell = document.getElementById('trayShell');
@@ -346,6 +356,14 @@ try {
   await cdp.waitFor(`!document.getElementById('multiView').hidden && document.querySelectorAll('#multiList .mcard-front .binder-card').length === 10`, 8000);
   await cdp.eval(`document.getElementById('multiSkip')?.click()`);
   await sleep(350);
+  const autoChainCheck = await cdp.eval(`(() => {
+    const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
+    const again = document.getElementById('multiAgain');
+    const label = document.getElementById('multiAgainLabel')?.textContent?.trim() || '';
+    const cost = document.getElementById('multiAgainCost')?.textContent?.trim() || '';
+    return { currentPack: raw.currentPack, count: raw.packs?.[raw.currentPack] || 0, enabled: !again.disabled, label, cost };
+  })()`);
+  assert(autoChainCheck.enabled && autoChainCheck.count >= 2 && autoChainCheck.currentPack !== 'base:1' && autoChainCheck.cost.includes('×2'), `multi-draw auto-chains to next multi-pullable pack with next-pack cue (${JSON.stringify(autoChainCheck)})`);
   const sticky = await cdp.eval(`(() => {
     const el = document.getElementById('multiActions');
     const r = el.getBoundingClientRect();
