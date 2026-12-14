@@ -29,8 +29,10 @@ import {
 } from '../core/zodiac';
 import {
   SHELF_INTERVAL, BASE_GIFT, BASE_GIFT_N, BASE_CD, MARKET_FREE, MARKET_GROUP_FREE, MARKET_MEME_FREE,
+  MARKET_HOK_FREE, MARKET_HOK_FIRST_N, MARKET_HOK_MILESTONE_N,
   SHELF_WEIGHTS, SHELF_TIER, dayKey, shelfSlot, slotKey,
-  readGoldClaimLevel, readGroupClaimLevel, readMemeClaimLevel, milestoneNeed, goldNeed, groupNeed, memeNeed, baseLeft,
+  readGoldClaimLevel, readGroupClaimLevel, readMemeClaimLevel, readHokClaimLevel,
+  milestoneNeed, goldNeed, groupNeed, memeNeed, hokNeed, baseLeft,
 } from '../core/market-rules';
 import {
   GROUP_ADMIN_SESSION_KEY, GROUP_ADMIN_PASS_KEY, GROUP_ADMIN_DEFAULT_PASS,
@@ -51,6 +53,15 @@ import {
 import {
   isMultiEligiblePack, orderOwnedPacks, pickNextPackAfterMulti,
 } from '../core/pack-order';
+import {
+  HOK_LUCK_CAP, HOK_PACK_WEIGHTS, HOK_SKIN_COUNT, isHokId, getHokPersonById, getHokUrSkins,
+  drawHokSkin, defaultHokState, sanitizeHokState, applyHokDrawOutcome,
+  hokShopCost, refreshHokShop, redeemHokShopOffer, redeemHokCrystal,
+  computeHokTrophyStats, hasAllFiveHokLanes,
+} from '../core/hok-pack';
+import { buildHokScene, paintHokScene } from './hok-portrait';
+import hokEmblemUrl from '../assets/hok-emblem.png';
+import hokWordmarkUrl from '../assets/hok-wordmark.png';
 
 let booted = false;
 let activeHooks = {};
@@ -101,7 +112,7 @@ const HISTORICAL_CATEGORIES=['科学家','哲学家','国家或政府首脑','�
 // Only people whose whole life is known: the living are left out.
 const CHIANG_ID=88202537867;
 const BUFFETT_ID=100_000_000_001;
-const supportedPersonId=id=>isGroupId(id)||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
+const supportedPersonId=id=>isGroupId(id)||isHokId(id)||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
 // Source: "1000亿分之一 · 中文网络迷因扩展版" — https://github.com/SHxiaoleya/100bcards-meme (commit f5002d0c)
 // Derived: curated Internet Meme Pack rarity mapping and inclusion alongside living/deceased historical rows.
 const MEME_SCORE=new Map(MEME_SPEC.map(([raw,score])=>[unmaskHistoricalId(raw),score]));
@@ -3049,6 +3060,10 @@ function loadPerson(key){
     if(gp)return gp;
     return {...withdrawnGroupCard(id-GROUP_ID_BASE),name:'暂不可用的群友',x:Infinity,age};
   }
+  if(isHokId(id)){
+    const hp=getHokPersonById(id);
+    if(hp)return hp;
+  }
   const identity=identityOf(id);
   return snapshot(identity,clamp(age,0,identity.maxAge));
 }
@@ -4330,11 +4345,23 @@ function pxTick(){
   const t=performance.now()/1000;
   for(const [canvas,live] of pxLive){
     if(!canvas.isConnected){pxLive.delete(canvas);pxSeen?.unobserve(canvas);continue;}
-    live.gone=0;if(live.visible&&!document.hidden)pxPaint(canvas,live.scene,t);
+    live.gone=0;
+    if(live.visible&&!document.hidden){
+      if(live.isHok)paintHokScene(canvas,live.scene,t);
+      else pxPaint(canvas,live.scene,t);
+    }
   }
   if(!pxLive.size){clearInterval(pxTimer);pxTimer=0;}
 }
 function portrait(canvas,p){
+  if(p?.isHok&&p.hokSkin){
+    const scene=buildHokScene(p.hokSkin);
+    paintHokScene(canvas,scene,performance.now()/1000);
+    if(motion.matches)return;
+    pxLive.set(canvas,{scene,visible:true,gone:0,isHok:true});pxSeen?.observe(canvas);
+    if(!pxTimer)pxTimer=setInterval(pxTick,110);
+    return;
+  }
   const key=`${p.id}:${p.age}`;let scene=portraitCache.get(key);
   if(!scene){scene=pxBuild(p);cachePut(portraitCache,key,scene,mobileRender?48:120);}
   pxPaint(canvas,scene,performance.now()/1000);
@@ -4573,12 +4600,13 @@ const FOILS={
   blue:[['#bfe0ff','#5b93f0','#1f4db8','#7fb4ff','#cfe8ff','#3f73d8'],'#0f2a6e'],
   purple:[['#e2c8ff','#9a63ee','#4a1ba6','#b488fa','#ecd8ff','#7038d0'],'#2a0d5e'],
   gold:[['#ffe9a0','#eab53a','#a66a08','#f2cc5e','#ffefb8','#c98a18'],'#4a2c05'],
+  hok:[['#162a68','#2d54b8','#0c173d','#4270dc','#1a3278','#09112e'],'#09112e'],
 };
-const JEWEL_PACKS=new Set(['superRare','mega','gold','meme']);
+const JEWEL_PACKS=new Set(['superRare','mega','gold','meme','hok']);
 function packLook(key){
   const name=String(key).split(':')[0],kind=packKind(key),base=name!=='superRare'&&name.endsWith('Rare')?name.slice(0,-4):name;
   const family=kind.famous?'famous':SYMBOL_PACKS.has(name)?'symbol':PACK_ART[base]?'nation':ERA_ART[base]?'era':JEWEL_PACKS.has(name)?'jewel':'globe';
-  const foil=kind.famous?kind.shelf:name==='gold'?'gold':name==='superRare'||name==='mega'||name==='meme'?'purple':kind.shelf==='blue'?'blue':null;
+  const foil=kind.famous?kind.shelf:name==='hok'?'hok':name==='gold'?'gold':name==='superRare'||name==='mega'||name==='meme'?'purple':kind.shelf==='blue'?'blue':null;
   return {name,base,kind,family,foil};
 }
 const packSpin=key=>{const look=packLook(key);return look.family==='symbol'?-999:look.family!=='globe'?-2000:look.kind.lon===null?-99:look.kind.lon*Math.PI/180;};
@@ -4693,8 +4721,62 @@ function paintEraIcon(ctx,era,c){
     ctx.fillStyle='rgba(0,0,0,.4)';for(const [x,top,w] of b)for(let y=top+4;y<cy+26;y+=6)for(let k=0;k<2;k++)ctx.fillRect(x+2.2+k*(w-6.4),y,2,3);
   }
 }
+let hokEmblemImg=null,hokWordmarkImg=null;
+function ensureHokLogoImages(){
+  if(!hokEmblemImg){
+    hokEmblemImg=new Image();hokEmblemImg.decoding='async';
+    hokEmblemImg.onload=()=>invalidateHokPackArt();
+    hokEmblemImg.src=hokEmblemUrl;
+  }
+  if(!hokWordmarkImg){
+    hokWordmarkImg=new Image();hokWordmarkImg.decoding='async';
+    hokWordmarkImg.onload=()=>invalidateHokPackArt();
+    hokWordmarkImg.src=hokWordmarkUrl;
+  }
+}
+function invalidateHokPackArt(){
+  try{
+    for(const k of [...packLabels.keys()])if(k.startsWith('hok:'))packLabels.delete(k);
+    for(const k of [...packThumbs.keys()])if(k.startsWith('hok:'))packThumbs.delete(k);
+    for(const k of [...miniPack.tex.keys()])if(k.startsWith('hok:')){miniPack.gl?.deleteTexture(miniPack.tex.get(k));miniPack.tex.delete(k);}
+    if(pack3d.ok&&String(pack3d.packKey).startsWith('hok:')){paintPackTextures();wakePack();}
+    if(typeof kickMini==='function')kickMini();
+    if(miniPack?.items?.size&&!miniPack.raf)miniPack.raf=requestAnimationFrame(miniLoop);
+  }catch{}
+}
+ensureHokLogoImages();
 function paintJewel(ctx,name){
-  const cx=52,cy=62,dark=name==='gold'?'#3a2206':'#1e0b45',rim=name==='gold'?'#ffe9a0':'#e9d2ff';
+  const cx=52,cy=62;
+  if(name==='hok'){ // Official Honor of Kings Golden Rift Emblem over deep sapphire-gold luxury crest
+    ensureHokLogoImages();
+    ctx.save();
+    // Luminous sapphire-gold radial aura behind the official Rift emblem
+    const halo=ctx.createRadialGradient(cx,cy-4,3,cx,cy-4,34);
+    halo.addColorStop(0,'rgba(116,220,255,.46)');halo.addColorStop(.45,'rgba(246,208,108,.26)');halo.addColorStop(1,'rgba(12,24,78,0)');
+    ctx.fillStyle=halo;ctx.beginPath();ctx.arc(cx,cy-4,34,0,TAU);ctx.fill();
+    // Subtle precision astral rings behind the emblem
+    ctx.strokeStyle='rgba(246,214,126,.38)';ctx.lineWidth=.55;ctx.beginPath();ctx.arc(cx,cy-4,28.5,0,TAU);ctx.stroke();
+    ctx.setLineDash([2,2.6]);ctx.strokeStyle='rgba(140,224,255,.42)';ctx.lineWidth=.45;ctx.beginPath();ctx.arc(cx,cy-4,31.2,0,TAU);ctx.stroke();ctx.setLineDash([]);
+    // Draw the real official Honor of Kings golden Rift emblem (59x53 RGBA)
+    if(hokEmblemImg&&hokEmblemImg.complete&&hokEmblemImg.naturalWidth>0){
+      const w=52,h=w*(hokEmblemImg.naturalHeight/hokEmblemImg.naturalWidth);
+      ctx.shadowColor='rgba(4,8,28,.75)';ctx.shadowBlur=7;ctx.shadowOffsetY=2;
+      ctx.drawImage(hokEmblemImg,cx-w/2,cy-4-h/2,w,h);
+      ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+      // Warm cyan crystal glint inside the Rift center eye
+      const core=ctx.createRadialGradient(cx,cy-4,0.5,cx,cy-4,6);
+      core.addColorStop(0,'rgba(220,252,255,.92)');core.addColorStop(.5,'rgba(82,216,255,.45)');core.addColorStop(1,'rgba(82,216,255,0)');
+      ctx.fillStyle=core;ctx.beginPath();ctx.arc(cx,cy-4,6,0,TAU);ctx.fill();
+    }
+    // 4 refined diamond star glints around the emblem
+    ctx.fillStyle='#fff6cc';
+    for(const [sx,sy,r] of [[cx-27,cy-24,2],[cx+28,cy-22,2.2],[cx-26,cy+15,1.5],[cx+27,cy+14,1.6]]){
+      ctx.beginPath();ctx.moveTo(sx,sy-r*1.6);ctx.quadraticCurveTo(sx,sy,sx+r*1.6,sy);ctx.quadraticCurveTo(sx,sy,sx,sy+r*1.6);ctx.quadraticCurveTo(sx,sy,sx-r*1.6,sy);ctx.quadraticCurveTo(sx,sy,sx,sy-r*1.6);ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+  const dark=name==='gold'?'#3a2206':'#1e0b45',rim=name==='gold'?'#ffe9a0':'#e9d2ff';
   ctx.save();ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=6;ctx.shadowOffsetY=2;
   const d=ctx.createRadialGradient(cx-8,cy-10,2,cx,cy,30);d.addColorStop(0,shade(dark,.25));d.addColorStop(1,dark);ctx.fillStyle=d;ctx.beginPath();ctx.arc(cx,cy,29,0,TAU);ctx.fill();ctx.restore();
   ctx.strokeStyle=rim;ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(cx,cy,29,0,TAU);ctx.stroke();ctx.lineWidth=.4;ctx.beginPath();ctx.arc(cx,cy,25.6,0,TAU);ctx.stroke();
@@ -4805,7 +4887,15 @@ function paintLabel(canvas,back,flatGlobe,packKey=pack3d.packKey){
   for(const y of [0,137]){ctx.fillStyle=edge;ctx.fillRect(0,y,104,13);}
   ctx.fillStyle=line;ctx.fillRect(0,13,104,.35);ctx.fillRect(0,136.65,104,.35);
   ctx.textBaseline='alphabetic';
-  if(foil){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=.9;ctx.strokeRect(4.5,17.5,95,115);ctx.strokeStyle=rgba(FOILS[foil][1],.5);ctx.lineWidth=.35;ctx.strokeRect(6.3,19.3,91.4,111.4);}
+  if(foil==='hok'){
+    ctx.strokeStyle='rgba(246,214,126,.92)';ctx.lineWidth=1.05;ctx.strokeRect(4.5,17.5,95,115);
+    ctx.strokeStyle='rgba(128,214,255,.45)';ctx.lineWidth=.4;ctx.strokeRect(6.5,19.5,91,111);
+    // Gilded corner brackets
+    ctx.strokeStyle='#fff2b8';ctx.lineWidth=1.2;
+    for(const [x,y,dx,dy] of [[5.5,18.5,7,7],[98.5,18.5,-7,7],[5.5,131.5,7,-7],[98.5,131.5,-7,-7]]){
+      ctx.beginPath();ctx.moveTo(x+dx,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy);ctx.stroke();
+    }
+  }else if(foil){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=.9;ctx.strokeRect(4.5,17.5,95,115);ctx.strokeStyle=rgba(FOILS[foil][1],.5);ctx.lineWidth=.35;ctx.strokeRect(6.3,19.3,91.4,111.4);}
   if(back){
     ctx.strokeStyle=line;ctx.lineWidth=.35;if(!foil)ctx.strokeRect(8,24,88,104);
     if(kind.famous)paintFamousTitle(ctx,tr(kind.name),FOILS[foil][1],true);
@@ -4823,13 +4913,19 @@ function paintLabel(canvas,back,flatGlobe,packKey=pack3d.packKey){
   // name plate
   const title=tr(kind.name),count=tr(packCards(packKey)+'张');
   if(kind.famous)paintFamousTitle(ctx,title,FOILS[foil][1],false);
-  else{
+  else if(foil==='hok'&&hokWordmarkImg&&hokWordmarkImg.complete&&hokWordmarkImg.naturalWidth>0){
+    const bw=76,bh=18.5;
+    ctx.fillStyle='rgba(7,12,34,.92)';ctx.beginPath();ctx.roundRect(52-bw/2,95.5,bw,bh,3.5);ctx.fill();
+    ctx.strokeStyle='rgba(246,214,126,.92)';ctx.lineWidth=.75;ctx.stroke();
+    const ww=64,wh=ww*(hokWordmarkImg.naturalHeight/hokWordmarkImg.naturalWidth);
+    ctx.drawImage(hokWordmarkImg,52-ww/2,95.5+(bh-wh)/2,ww,wh);
+  }else{
     const n=[...title].length;let size=n<=3?12:n===4?10.5:n===5?9:7.6,sp=n<=3?1.4:.5;
     ctx.font=`750 ${size}px Archive,sans-serif`;let tw=ctx.measureText(title).width+(n-1)*sp;
     while(tw>86&&size>5){size*=.92;sp=0;ctx.font=`750 ${size}px Archive,sans-serif`;tw=ctx.measureText(title).width;} // longer names in other languages
-    ctx.fillStyle=foil?rgba(FOILS[foil][1],.86):'rgba(6,6,26,.5)';ctx.beginPath();ctx.roundRect(52-tw/2-5,100,tw+10,15,3);ctx.fill();
-    if(foil){ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=.4;ctx.stroke();}
-    ctx.fillStyle='#ffffff';ctx.textAlign='left';{let x=52-tw/2;for(const ch of title){ctx.fillText(ch,x,107.5+size*.36);x+=ctx.measureText(ch).width+sp;}}
+    ctx.fillStyle=foil==='hok'?'rgba(9,16,44,.92)':foil?rgba(FOILS[foil][1],.86):'rgba(6,6,26,.5)';ctx.beginPath();ctx.roundRect(52-tw/2-5,100,tw+10,15,3);ctx.fill();
+    if(foil){ctx.strokeStyle=foil==='hok'?'rgba(246,214,126,.95)':'rgba(255,255,255,.75)';ctx.lineWidth=foil==='hok'?.75:.4;ctx.stroke();}
+    ctx.fillStyle=foil==='hok'?'#fff5d2':'#ffffff';ctx.textAlign='left';{let x=52-tw/2;for(const ch of title){ctx.fillText(ch,x,107.5+size*.36);x+=ctx.measureText(ch).width+sp;}}
   }
   // how many cards
   ctx.font='750 7px Archive,sans-serif';const cw=ctx.measureText(count).width+6;
@@ -5093,7 +5189,7 @@ function drawMouthLight(now){
 }
 function packFrame(now){
   pack3d.raf=0;
-  if(screen!=='home'||document.hidden)return;
+  if(screen!=='home'||document.hidden||byId('hokDialog')?.open||byId('dialog')?.open)return;
   // while nobody touches the pack it only sways, so it is drawn at 30 frames a second to keep the phone cool
   const idle=progress<=0&&!grip&&!motes.length&&!stage.classList.contains('opening')&&!stage.classList.contains('swapping');
   if(!idle||!pack3d.active)pack3d.active=now;
@@ -5642,6 +5738,7 @@ PACK_KINDS.earlymodern={name:'近代包',groups:null,weights:BASE_CARD_WEIGHTS,l
 PACK_KINDS.modern={name:'现代包',groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'oceania',filter:{from:1900,to:null},shelf:'normal'};
 PACK_KINDS.superRare={name:'超稀有包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 PACK_KINDS.meme={name:'网络迷因包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple',curated:true,filter:{ids:MEME_IDS}};
+PACK_KINDS.hok={name:'王者卡包',groups:null,weights:HOK_PACK_WEIGHTS,lon:null,sky:'rare',shelf:'purple',hok:true};
 PACK_KINDS.mega={name:'超大稀有包',groups:null,weights:[0,500,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 // Themed packs: a filter on the person as they are on the card (age, sex, an attribute, a trade).
 {const themed=(key,name,filter)=>{PACK_KINDS[key]={name,groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'base',filter,shelf:'normal'};},attr=i=>p=>p.attributes[i].score>=85;
@@ -6250,7 +6347,7 @@ function readUrPity(value,keys,gifted){
   return keys.some(key=>!gifts.has(key)&&loadPerson(key).tier===4)?-1:0;
 }
 function load(){
-  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,skipAnim:false,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[]};
+  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,skipAnim:false,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[],hok:defaultHokState()};
   try{
     let raw=activeHooks.initialSave||JSON.parse(localStorage.getItem(STORE));
     if(cloudMode&&raw)raw=remapLegacyGroups(raw);
@@ -6270,7 +6367,7 @@ function load(){
     if(raw.baseLimited!==true)packs['base:1']=BASE_START; // the basic pack used to be endless: every player starts the limited version with ten
     const currentPack=validPackKey(raw.currentPack)&&packs[raw.currentPack]?raw.currentPack:(Object.keys(packs)[0]??'base:1');
     const rm=raw.market,str=v=>typeof v==='string'?v.slice(0,24):'';
-    const market=rm&&Array.isArray(rm.offers)&&rm.offers.length===6&&rm.offers.every(validPackKey)?{slot:str(rm.slot),offers:rm.offers.slice(),claimed:Array.isArray(rm.claimed)?rm.claimed.filter(i=>Number.isInteger(i)&&i>=0&&i<6):[],goldClaimLevel:readGoldClaimLevel(rm),groupClaimLevel:readGroupClaimLevel(rm),memeClaimLevel:readMemeClaimLevel(rm),baseAt:Number.isFinite(rm.baseAt)?rm.baseAt:0}:null;
+    const market=rm&&Array.isArray(rm.offers)&&rm.offers.length===6&&rm.offers.every(validPackKey)?{slot:str(rm.slot),offers:rm.offers.slice(),claimed:Array.isArray(rm.claimed)?rm.claimed.filter(i=>Number.isInteger(i)&&i>=0&&i<6):[],goldClaimLevel:readGoldClaimLevel(rm),groupClaimLevel:readGroupClaimLevel(rm),memeClaimLevel:readMemeClaimLevel(rm),hokClaimLevel:readHokClaimLevel(rm),baseAt:Number.isFinite(rm.baseAt)?rm.baseAt:0}:null;
     const rt=raw.trophy,cnt=v=>Number.isSafeInteger(v)&&v>=0?v:0,cmap=(o,max)=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([k,v])=>k.length<16&&Number.isSafeInteger(v)&&v>=0&&v<max).slice(0,120));
     const trophy=rt&&typeof rt==='object'?{seen:cmap(rt.seen,20),n:rt.n&&typeof rt.n==='object'?cmap(rt.n,1e9):null,legacy:rt.n?undefined:{market:cnt(rt.market),gifts:cnt(rt.gifts),ads:cnt(rt.ads),streak:cnt(rt.streak)},kinds:Array.isArray(rt.kinds)?rt.kinds.filter(k=>typeof k==='string'&&!!PACK_KINDS[k]).slice(0,200):[],day:typeof rt.day==='string'?rt.day.slice(0,12):''}:null;
     const level=raw.level&&Number.isSafeInteger(raw.level.lv)&&raw.level.lv>=1&&Number.isInteger(raw.level.charge)&&raw.level.charge>=0&&raw.level.charge<10?{lv:raw.level.lv,charge:raw.level.charge,tints:Array.isArray(raw.level.tints)?raw.level.tints.slice(0,raw.level.charge).map(t=>Math.max(0,Math.min(4,t|0))):[]}:{lv:1,charge:0,tints:[]};
@@ -6281,7 +6378,7 @@ function load(){
     const gifted=Array.isArray(raw.gifted)?raw.gifted.filter(key=>present.has(key)):[];
     const urPity=readUrPity(raw.urPity,keys,gifted);
     // a pre-drawn pack keeps all of its cards, so neither a reload nor a detour can redraw it
-    const readPending=p=>validPack(p?.cards)?{cards:p.cards.slice(0,1),queue:validDramaQueue(p.queue),name:typeof p.name==='string'?p.name.slice(0,20):undefined,wishId:p.wishId,pack:validPackKey(p.pack)?p.pack:'base:1',projection:p.projection,
+    const readPending=p=>validPack(p?.cards)?{cards:p.cards.slice(0,1),queue:validDramaQueue(p.queue),name:typeof p.name==='string'?p.name.slice(0,20):undefined,wishId:p.wishId,pack:validPackKey(p.pack)?p.pack:'base:1',projection:p.projection,hokUpgrade:p.hokUpgrade&&typeof p.hokUpgrade==='object'?p.hokUpgrade:undefined,
       rest:Array.isArray(p.rest)&&p.rest.length<10&&p.rest.every(c=>c&&validPack([c.key])&&Number.isInteger(c.tier))?p.rest.map(c=>({key:c.key,wishId:c.wishId,queue:validDramaQueue(c.queue),tier:c.tier,projection:c.projection})):undefined}:null;
     let pending=readPending(raw.pending);
     const parked=Object.fromEntries(Object.entries(raw.parked&&typeof raw.parked==='object'?raw.parked:{}).filter(([k])=>validPackKey(k)).map(([k,p])=>[k,readPending(p)]).filter(([,p])=>p).slice(0,80));
@@ -6289,7 +6386,7 @@ function load(){
       const person=availableWish(applyWish(pendingPerson(pending,pending.cards[0]),pending.wishId),new Set(wishHistory));
       pending.wishId=person.wishId;
       if(!pending.rest&&packCards(pending.pack)<=1)pending.rest=[];
-      if(!packKind(pending.pack).famous&&dramaScore(person)<requiredDrama(drama)&&!pending.rest?.length){
+      if(!packKind(pending.pack).famous&&!packKind(pending.pack).hok&&dramaScore(person)<requiredDrama(drama)&&!pending.rest?.length){
         const carried=pending.queue.concat(person.historical?pending.cards:[]);
         drama.queue=[...new Set([...drama.queue,...carried])];
         pending=null;
@@ -6297,7 +6394,7 @@ function load(){
     }
     const savedTierCounts=Array.isArray(raw.tierCounts)&&raw.tierCounts.length===5&&raw.tierCounts.every(v=>Number.isSafeInteger(v)&&v>=0)&&raw.tierCounts.reduce((a,b)=>a+b,0)===keys.length?raw.tierCounts.slice():null;
     if(savedTierCounts)loadedTierCounts=savedTierCounts;
-    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[]};
+    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[],hok:sanitizeHokState(raw.hok)};
   }catch{
     storageIssue=true;
     return fresh;
@@ -6497,6 +6594,12 @@ const I18N_PATS=[
   ['g_polymath',/^拥有 ([\d,]+) 张带 5 个以上天赋的卡$/],['g_blank',/^拥有 ([\d,]+) 张六项属性均 ≤ 45 且无天赋的卡$/],
   ['g_wishes',/^收集 ([\d,]+) 种不同的愿望$/],['g_cohort',/^收集 ([\d,]+) 位同一年出生的人$/],['g_y2k',/^收集 ([\d,]+) 位 2000 年以后出生的人$/],
   ['g_reunion',/^收集 ([\d,]+) 对同一人物不同年龄的卡$/],
+  ['g_hok_wardrobe',/^收集 ([\d,]+) 款王者皮肤$/],['g_hok_lanes',/^五条分路各收集 ([\d,]+) 款王者皮肤$/],
+  ['g_hok_fan',/^同一位英雄收集 ([\d,]+) 款皮肤$/],['g_hok_master',/^集齐 ([\d,]+) 位英雄的全部皮肤$/],
+  ['g_hok_leap',/^触发 ([\d,]+) 次王者皮肤品质跃迁$/],['g_hok_f2p',/^在碎片商店兑换 ([\d,]+) 款皮肤$/],
+  ['g_hok_crystal',/^收集 ([\d,]+) 款王者 UR 皮肤$/],['g_hok_couple',/^收集 ([\d,]+) 款情侣或情人节皮肤$/],
+  ['g_hok_zodiac',/^收集 ([\d,]+) 款生肖年限皮肤$/],['g_hok_esports',/^收集 ([\d,]+) 款赛事或 FMVP 皮肤$/],
+  ['g_hok_collab',/^收集 ([\d,]+) 款正版联动皮肤$/],['g_hok_five',/^([\d,]+) 次在王者连抽中同时集齐 5 条分路$/],
   ['g_total',/^获得 ([\d,]+) 个奖杯$/],
   ['expGain',/^(.+) exp\+([\d,]+)$/],['pastOf',/^(.+)的前世是：$/],
   ['packN',/^(.+包) ([\d,]+)张$/],['rarePack',/^稀有(.+)包$/],['pack',/^(.+)包$/], // the generic ones last
@@ -6698,6 +6801,9 @@ I18N.en={ready:true,words:{
   '名流':'Legends','有梗':'Meme Collector','面基':'Meetup','十六型':'16 Types','十二宫':'Zodiac','照镜子':'Mirror Image',
   '偏科':'Lopsided','天选':'Charmed','倒霉蛋':'Jinxed','尾声':'Final Year','暮年':'Golden Years','全才':'Renaissance','纯白':'Blank Slate',
   '心愿':'Wishes','同龄人':'Same Year','新世纪':'New Century','重逢':'Reunion','抽到自己录入的群友卡':'Draw your own group card',
+  '衣橱':'Wardrobe','补位王':'Flex Fill','真爱粉':'Devotee','国标':'Hero Master','翻盘':'Quality Leap','零氪党':'Shard Crafter',
+  '水晶':'Crystal Vault','吃狗粮':'Sweethearts','拜年':'Lunar New Year','看比赛':'Esports Fan','跨界':'Crossover','五排':'Five-Stack',
+  '经典':'Classic','王者':'HoK',
   '新奖杯解锁':'New Trophies',
 },pats:{
   lv:'Lv $1',lvSplash:'Lv $1',pts:'$1 pts',cards:'$1 cards',times:'×$1',countX:'×$1',packN:'$1 · $2 cards',rarePack:'Rare $1 Pack',pack:'$1 Pack',
@@ -6715,6 +6821,12 @@ I18N.en={ready:true,words:{
   g_lopsided:'$1 cards with one stat ≥ 90 and another ≤ 15',g_blessed:'$1 cards with Luck ≥ 95',g_jinxed:'$1 cards with Luck ≤ 5',
   g_twilight:'$1 people within 1 year of life’s end',g_elderAge:'$1 people aged 80+ when drawn',g_polymath:'$1 cards with 5+ talents',g_blank:'$1 cards with all stats ≤ 45 and no talents',
   g_wishes:'Collect $1 different wishes',g_cohort:'$1 people born in the same year',g_y2k:'$1 people born in or after 2000',g_reunion:'$1 same-person multi-age pairs',
+  g_hok_wardrobe:'Collect $1 Honor of Kings skins',g_hok_lanes:'Collect $1 skins in each of the 5 lanes',
+  g_hok_fan:'Collect $1 skins for the same hero',g_hok_master:'Complete every skin of $1 heroes',
+  g_hok_leap:'Trigger $1 Honor of Kings quality leaps',g_hok_f2p:'Redeem $1 skins from the Shard Shop',
+  g_hok_crystal:'Collect $1 Honor of Kings UR skins',g_hok_couple:'Collect $1 couple or Valentine skins',
+  g_hok_zodiac:'Collect $1 Lunar New Year zodiac skins',g_hok_esports:'Collect $1 esports or FMVP skins',
+  g_hok_collab:'Collect $1 official collaboration skins',g_hok_five:'Hit all 5 lanes in one HoK multi-draw ($1×)',
   g_total:'Earn $1 trophies',expGain:'$1 exp+$2',pastOf:'$1 in a past life:',
 }};
 
@@ -7339,7 +7451,7 @@ function cardGrade({tier,score},key=''){
   const grade=RARITIES[tier].key;
   return `<button type="button" class="rarity card-grade ${grade}" data-score-rank="${key}" aria-label="${grade} ${score}，查看卡片排名">${grade}<strong>${score}</strong></button>`;
 }
-const serial=p=>`<span class="serial">NO. ${String(p.id).padStart(11,'0')}</span>`;
+const serial=p=>p?.isHok?`<span class="serial">${safe(p.hokSerial)}</span>`:`<span class="serial">NO. ${String(p.id).padStart(11,'0')}</span>`;
 const views={home:byId('homeView'),result:byId('resultView'),binder:byId('binderView'),market:byId('marketView'),trophy:byId('trophyView'),multi:byId('multiView'),group:byId('groupView')};
 const stage=byId('stage'),pouch=byId('pouch'),card=byId('personCard'),cardStage=byId('cardStage'),dialog=byId('dialog'),packWrap=byId('packWrap');
 let screen='home',viewed=null,resultSource='home',binderReturn=null,opening=false,binderFilter=false,binderTier=null,binderPage=0,returnFocus=null;
@@ -7483,7 +7595,7 @@ function fitCardText(){
   card.classList.remove('measuring-text');
 }
 let revealTimers=[];
-const abilityByIndex=i=>i>=10000?GROUP_ABILITIES[i-10000]:ABILITIES[i];const tagMarkup=tag=>{const rarity=RARITIES[tag.tier].key,ab=abilityByIndex(tag.i);return ab?`<button class="ability-tag ${rarity}" data-ability="${tag.i}"><b>${rarity}</b><span>${safe(ab.name)}</span></button>`:'';};
+const abilityByIndex=i=>i>=10000?GROUP_ABILITIES[i-10000]:ABILITIES[i];const tagMarkup=tag=>{const rarity=RARITIES[tag.tier].key;if(tag.label)return `<button type="button" class="ability-tag ${rarity}" tabindex="-1"><b>${rarity}</b><span>${safe(tag.label)}</span></button>`;const ab=abilityByIndex(tag.i);return ab?`<button class="ability-tag ${rarity}" data-ability="${tag.i}"><b>${rarity}</b><span>${safe(ab.name)}</span></button>`:'';};
 // long-word languages fit two talents to a row
 const tagsPerRow=()=>['zh','zh-Hant','ja','ko'].includes(LANG)?3:2;
 function allTags(){
@@ -7501,7 +7613,7 @@ function nameOf(p){
   return !LANG.startsWith('zh')&&p.historical?historicalById.get(p.id)?.[16]??p.name:p.name;
 }
 function detectGapDiscovery(p){
-  if(!trophyAcc||trophyAcc.len<1000||!p||p.isGroup)return null;
+  if(!trophyAcc||trophyAcc.len<1000||!p||p.isGroup||p.isHok)return null;
   if(p.place&&!trophyAcc.places.has(p.place))return {kindZh:'出生地',kindEn:'birthplace',label:p.place};
   if(p.role&&!trophyAcc.roles.has(p.role))return {kindZh:'职业',kindEn:'occupation',label:p.role};
   if(Array.isArray(p.tags)){
@@ -7527,7 +7639,7 @@ function renderPerson(p,source,animate=false,opts={}){
   endCeremony();
   const quick=Boolean(opts.quick);
   const reveal=animate&&!quick&&!motion.matches;
-  const shown=p.isGroup?Math.max(4,tagsPerRow()):tagsPerRow();
+  const shown=p.isGroup||p.isHok?Math.max(4,tagsPerRow()):tagsPerRow();
   const tags=p.tags.slice(0,shown).map(tagMarkup).join('')+(p.tags.length>shown?`<button class="ability-more" data-more-tags>查看更多<b>${p.tags.length}</b></button>`:'');
   const historical=p.historical;
   const lifeKnown=p.life!==null;
@@ -7537,9 +7649,12 @@ function renderPerson(p,source,animate=false,opts={}){
   const origin=safe(p.nation||p.place)+(p.era?' · '+p.era:'');
   const role=p.role?' · '+safe(p.role):'';
   const grade=RARITIES[p.tier].key;
+  const hs=p.isHok?p.hokSkin:null;
   const originLine=p.isGroup
     ?`<p class="origin">群友限定${p.role?' · '+safe(p.role):''}</p>`
-    :`<p class="origin">${birthLabel(p)}出生 · ${origin}<br>${calendar(p.year)} · ${p.female?'女':'男'}${role}</p>`;
+    :hs
+      ?`<p class="origin">王者皮肤 · ${safe(hs.hero)}（${safe(hs.heroTitle)}）<br>${safe(hs.lane)} · ${safe(hs.tag)}</p>`
+      :`<p class="origin">${birthLabel(p)}出生 · ${origin}<br>${calendar(p.year)} · ${p.female?'女':'男'}${role}</p>`;
   let lifeBlock='';
   if(p.isGroup){
     const items=[];
@@ -7547,18 +7662,21 @@ function renderPerson(p,source,animate=false,opts={}){
     if(zItem)items.push(zItem);
     if(p.mbti)items.push(`<div><dt>MBTI</dt><dd><strong class="mbti-val">${safe(p.mbti)}</strong></dd></div>`);
     if(items.length)lifeBlock=`<dl class="life group-life${items.length===1?' single':''}">${items.join('')}</dl>`;
+  }else if(hs){
+    const hasSeries=hs.series&&hs.series!==hs.tag;
+    lifeBlock=`<dl class="life group-life"><div><dt>皮肤品级</dt><dd><strong>${safe(hs.tag)}</strong></dd></div><div><dt>${hasSeries?'所属套系':'英雄分路'}</dt><dd><strong>${safe(hasSeries?hs.series:hs.lane)}</strong></dd></div></dl>`;
   }else{
     lifeBlock=`<dl class="life"><div><dt>抽到时</dt><dd>${formatAge(p.age)}</dd></div><div><dt>还能活</dt><dd>${lifeKnown?ageApprox+formatRemaining(p.remaining):'—'}</dd></div><div class="life-span ${lifeTier?'rare-life '+lifeRarity:''}"><dt><button type="button" class="life-rank-trigger" data-life-rank aria-label="一生寿命，查看寿命排名">一生寿命${badge(lifeTier)}</button></dt><dd>${lifeKnown?ageApprox+formatAge(p.life):'未详'}</dd></div></dl>${lifeKnown?`<div class="life-line ${lifeTier?lifeRarity:''}" role="progressbar" aria-label="已度过的寿命" aria-valuenow="${Math.round(100*p.age/p.life)}"><i style="width:${(100*p.age/p.life).toFixed(2)}%"></i></div>`:''}`;
   }
   cardStage.className='card-stage '+grade+(reveal?'':' lit');
-  card.className=`card rarity-frame ${grade}${reveal?' hold':quick&&!motion.matches?' reveal-instant':''}`;
+  card.className=`card rarity-frame ${grade}${hs?' hok-card':''}${reveal?' hold':quick&&!motion.matches?' reveal-instant':''}`;
   renderCardStack(source==='home'&&revealTotal>1?revealTotal:0,reveal);
   card.innerHTML=`<div class="card-body">${[1,2,3].map(z=>`<i class="edge" style="--z:-${z}px"></i>`).join('')}${reveal&&p.tier?'<div class="card-back" aria-hidden="true"></div>':''}<div class="card-inner">${reveal&&p.tier===4?'<div class="foil-skin" aria-hidden="true"><i></i></div>':''}${p.tier===3?`<div class="twinkles" aria-hidden="true">${'<i></i>'.repeat(11)}</div>`:''}${p.tier===4?`<div class="ur-motes" aria-hidden="true">${UR_MOTES}</div>`:''}<div class="portrait"><canvas width="672" height="352" aria-hidden="true"></canvas><div class="portrait-meta">${serial(p)}</div></div>
     <div class="record"><div class="record-content"><div class="name-row"><span class="rarity name-grade ${grade}">${grade}</span><h2 id="personName" tabindex="-1">${safe(nameOf(p))}</h2><span class="card-score" aria-label="${p.score} 分">${p.score}</span></div>${originLine}
     ${lifeBlock}
     ${p.wish?`<p class="wish"><b>此时的愿望</b>「${safe(p.wish)}」</p>`:''}
     ${radarMarkup(p.attributes)}
-    <div class="tags-heading"><strong>天赋</strong></div>${tags?`<div class="tag-row${(shown===2||p.isGroup)?' two':''}">${tags}</div>`:`<p class="no-rare">无</p>`}</div></div></div></div>`;
+    <div class="tags-heading"><strong>${hs?'峡谷特长 · 印记':'天赋'}</strong></div>${tags?`<div class="tag-row${hs?' hok-tag-row':(shown===2||p.isGroup)?' two':''}">${tags}</div>`:`<p class="no-rare">无</p>`}</div></div></div></div>`;
   if(LANG!=='zh')trNode(card);
   if(reveal&&p.tier)prepareCardBackArt();
   const portraitBox=card.querySelector('.portrait'),baseCanvas=portraitBox.querySelector('canvas');
@@ -7569,7 +7687,7 @@ function renderPerson(p,source,animate=false,opts={}){
   const resultSkip=byId('resultSkipToggle');
   if(resultSkip)resultSkip.hidden=source!=='home';
   syncSkipAnimUI();
-  byId('shareRow').hidden=source!=='binder'||isNamesakeCard(personKey(p))||!!p.isGroup;
+  byId('shareRow').hidden=source!=='binder'||isNamesakeCard(personKey(p))||!!p.isGroup||!!p.isHok;
   favoriteState();counters();show('result');
   fitCardText();
   byId('personName').focus({preventScroll:true});
@@ -7738,13 +7856,14 @@ function pityAfterPack(people){
 function drawFromPack(key,state=save.drama,lv=save.level.lv){
   const kind=packKind(key);
   if(kind.group)return {person:drawGroupPackPerson(),queue:state.queue.slice()};
+  if(kind.hok){const res=drawHokSkin(HOK_PACK_WEIGHTS);return {person:res.person,queue:state.queue.slice(),hokUpgrade:res.upgradedFrom};}
   if(kind.famous)return {person:drawFamousPack(kind),queue:state.queue.slice()};
   const streakWeights=kind.weights===BASE_CARD_WEIGHTS?coldStreakWeights(kind.weights,lv,save.trophy?.n?.dry??0):kind.weights;
   const baseWeights=pityWeights(streakWeights),weights=urPityWeights(baseWeights,lv);
   const keepUR=weights!==baseWeights;
   if(kind.filter)return {person:availableWish(drawFiltered(kind,weights,lv,keepUR),new Set(save.wishHistory)),queue:state.queue.slice()};
   const recentNames=new Set(save.keys.slice(-99).map(item=>{
-    const id=Number(item.split(':')[0]);return isGroupId(id)?getGroupPersonById(id)?.name:identityOf(id).name;
+    const id=Number(item.split(':')[0]);return isGroupId(id)?getGroupPersonById(id)?.name:isHokId(id)?getHokPersonById(id)?.name:identityOf(id).name;
   }));
   if(!save.draws&&!save.keys.length){ // a new player's very first card is always an N
     for(let i=0;i<12;i++){const first=drawDramaticPack(state,save.wishHistory,[1,0,0,0,0],recentNames,new Set(),kind.groups);if(first.person.tier===0)return first;}
@@ -7939,7 +8058,7 @@ function createPending(){
   }
   let next=drawFromPack(save.currentPack);
   pending=next.person;
-  save.pending={cards:[personKey(pending)],queue:next.queue,wishId:pending.wishId,pack:save.currentPack};
+  save.pending={cards:[personKey(pending)],queue:next.queue,wishId:pending.wishId,pack:save.currentPack,...(next.hokUpgrade?{hokUpgrade:next.hokUpgrade}:{})};
   if(cloudMode&&pending.isGroup)save.pending.projection=publicProjection(pending);
   if(namePackKind()==='namesake')save.pending.name=pastName;
   save.pending.rest=drawPackRest(pending,next.queue,save.currentPack);
@@ -8130,6 +8249,15 @@ function finishPack(){
   const prevDry=save.trophy?.n?.dry??0;
   const packDef=packKind(packKey);
   const gapDisc=detectGapDiscovery(person);
+  let hokSingleOutcome=null;
+  if(packDef.hok&&person.isHok&&person.hokSkin){
+    save.hok=sanitizeHokState(save.hok);
+    hokSingleOutcome=applyHokDrawOutcome(save.hok,[{skin:person.hokSkin,upgradedFrom:save.pending?.hokUpgrade??null}],ownedKeysSet);
+    save.hok=hokSingleOutcome.nextState;
+    if(hokSingleOutcome.upgradeCount>0&&save.trophy?.n){
+      save.trophy.n.hokLeap=(save.trophy.n.hokLeap??0)+hokSingleOutcome.upgradeCount;
+    }
+  }
   save.draws++;trophyDay();
   collect(person,save.pending?.queue??save.drama.queue);
   if(rest)for(const card of rest){const who=applyWish(pendingPerson(card,card.key),card.wishId);collect(who,card.queue);revealQueue.push(who);}
@@ -8140,7 +8268,23 @@ function finishPack(){
   const best=Math.max(person.tier,...revealQueue.map(who=>who.tier));
   {const people=[person,...revealQueue];trophyOnPack(packKey,people);pityAfterPack(people);addCharge(people.map(p=>p.tier));}
   let resultNotice=null;
-  const isBreakout=packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous&&prevDry>=3&&best>=1;
+  if(hokSingleOutcome){
+    const o=hokSingleOutcome.outcomes[0];
+    const parts=[];
+    if(o?.upgradedFrom){
+      parts.push(D(`✦ 品质跃迁！原 ${RARITIES[o.upgradedFrom.fromTier].key}「${o.upgradedFrom.fromName}」升阶为 ${RARITIES[person.tier].key}「${person.name}」`,`✦ Quality Leap! ${RARITIES[o.upgradedFrom.fromTier].key} -> ${RARITIES[person.tier].key}`));
+    }
+    if(hokSingleOutcome.crystalsGained>0){
+      parts.push(D(`💎 幸运值满 ${HOK_LUCK_CAP}，获荣耀水晶 ×${hokSingleOutcome.crystalsGained}（可自选 UR）`,`💎 ${HOK_LUCK_CAP} Luck! Honor Crystal ×${hokSingleOutcome.crystalsGained}`));
+    }
+    if(hokSingleOutcome.shardsGained>0){
+      parts.push(D(`重复皮肤转化为 +${hokSingleOutcome.shardsGained} 皮肤碎片（余 ${save.hok.shards}）`,`Duplicate +${hokSingleOutcome.shardsGained} shards`));
+    }
+    if(parts.length){
+      resultNotice={tone:o?.upgradedFrom?'hok-upgrade':hokSingleOutcome.crystalsGained>0?'high':'breakout',text:parts.join(' · ')};
+    }
+  }
+  const isBreakout=!resultNotice&&packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous&&!packDef.hok&&prevDry>=3&&best>=1;
   if(isBreakout){
     const tierKey=RARITIES[best].key;
     const baseText=best>=2
@@ -8269,14 +8413,21 @@ function getBinderSearchEntry(key){
       }
     }
   }
+  if(p.isHok&&p.hokSkin){
+    const hs=p.hokSkin;
+    for(const [val,lbl,w] of [[hs.hero,'英雄',72],[hs.heroTitle,'称号',58],[hs.tag,'品级',60],[hs.series,'套系',58],[hs.lane,'分路',54]]){
+      if(!val)continue;
+      const f=makeSearchField('meta',w,val,val,lbl,true,false);if(f)fields.push(f);
+    }
+  }
   for(const tag of p.tags){
-    const zhTag=abilityByIndex(tag.i)?.name;
+    const zhTag=tag.label||abilityByIndex(tag.i)?.name;
     if(!zhTag)continue;
     const dispTag=localizedText(zhTag);
-    const ft=makeSearchField('tag',52,dispTag,dispTag,'天赋',true,false);
+    const ft=makeSearchField('tag',52,dispTag,dispTag,p.isHok?'特长':'天赋',true,false);
     if(ft)fields.push(ft);
     if(zhTag!==dispTag){
-      const ft2=makeSearchField('tag',50,zhTag,dispTag,'天赋',true,false);
+      const ft2=makeSearchField('tag',50,zhTag,dispTag,p.isHok?'特长':'天赋',true,false);
       if(ft2)fields.push(ft2);
     }
   }
@@ -8506,8 +8657,8 @@ function renderBinder(force=false){
   list.innerHTML=people.map((p,i)=>{
     const rawKey=pageKeys[i],key=personKey(p),active=favored.has(key)||favored.has(rawKey);
     const label=active?'取消收藏':'收藏档案';
-    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.place);
-    const ageText=p.isGroup?(p.mbti||p.role||''):localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
+    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.place);
+    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?p.hokSkin.tag:localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
     const nameHtml=hasQuery?highlightText(dispName,tokens):safe(dispName);
     const placeHtml=hasQuery?highlightText(dispPlace,tokens):safe(dispPlace);
     let hitHtml='';
@@ -8886,9 +9037,10 @@ function restock(market){
 }
 function marketState(now=Date.now()){
   const slot=slotKey(now);
-  const m=save.market??={slot:'',offers:[],claimed:[],goldClaimLevel:0,groupClaimLevel:0,memeClaimLevel:0,baseAt:0};
+  const m=save.market??={slot:'',offers:[],claimed:[],goldClaimLevel:0,groupClaimLevel:0,memeClaimLevel:0,hokClaimLevel:0,baseAt:0};
   if(!Number.isSafeInteger(m.groupClaimLevel)||m.groupClaimLevel<0)m.groupClaimLevel=0;
   if(!Number.isSafeInteger(m.memeClaimLevel)||m.memeClaimLevel<0)m.memeClaimLevel=0;
+  if(!Number.isSafeInteger(m.hokClaimLevel)||m.hokClaimLevel<0)m.hokClaimLevel=0;
   if(m.slot!==slot||m.offers.length!==6){m.slot=slot;restock(m);storeSave();}
   return m;
 }
@@ -8896,11 +9048,12 @@ function marketState(now=Date.now()){
 const goldTaken=m=>save.level.lv<goldNeed(m);
 const groupTaken=m=>save.level.lv<groupNeed(m);
 const memeTaken=m=>save.level.lv<memeNeed(m);
+const hokTaken=m=>save.level.lv<hokNeed(m);
 function groupCardCount(){return cloudMode?[...cloudCards.values()].filter(p=>!p.withdrawn).length:save.groupRoster?.length||0;}
 function groupPoolNote(){return cloudMode&&activeHooks.cloud.getSnapshot().poolStale?' · 缓存卡池':'';}
 
 function updateMarketDot(){
-  const m=marketState(),free=(goldTaken(m)?0:1)+(groupTaken(m)?0:1)+(memeTaken(m)?0:1)+(baseLeft(m)?0:1)+m.offers.length-m.claimed.length,button=byId('marketButton');
+  const m=marketState(),free=(goldTaken(m)?0:1)+(groupTaken(m)?0:1)+(memeTaken(m)?0:1)+(hokTaken(m)?0:1)+(baseLeft(m)?0:1)+m.offers.length-m.claimed.length,button=byId('marketButton');
   let badge=button.querySelector('.entry-badge');
   if(!badge){badge=document.createElement('i');badge.className='entry-badge';button.querySelector('.entry-icon').appendChild(badge);}
   badge.textContent=free;badge.hidden=!free;button.classList.toggle('nudge',free>0);
@@ -8929,25 +9082,27 @@ function renderBaseOffer(){
 }
 let marketRenderSig='';
 function renderMarket(state=marketState(),force=true){
-  const gold=goldTaken(state),grp=groupTaken(state),meme=memeTaken(state),gCount=groupCardCount(),mCount=MEME_IDS.size,free=byId('marketFree'),grid=byId('marketGrid');
-  const sig=`${LANG}|${state.slot}|${state.offers.join(',')}|c:${state.claimed.join(',')}|k:${(save.trophy?.kinds??[]).length}|g:${gold?1:0}:${goldNeed(state)}|gr:${grp?1:0}:${groupNeed(state)}:${gCount}|m:${meme?1:0}:${memeNeed(state)}|a:${isGroupAdmin()?1:0}`;
-  if(!force&&sig===marketRenderSig&&grid.children.length===6&&free.children.length===3){
+  const gold=goldTaken(state),grp=groupTaken(state),meme=memeTaken(state),hok=hokTaken(state),gCount=groupCardCount(),mCount=MEME_IDS.size,hCount=HOK_SKIN_COUNT,free=byId('marketFree'),grid=byId('marketGrid');
+  const hokGiftN=(state.hokClaimLevel??0)===0?MARKET_HOK_FIRST_N:MARKET_HOK_MILESTONE_N;
+  const sig=`${LANG}|${state.slot}|${state.offers.join(',')}|c:${state.claimed.join(',')}|k:${(save.trophy?.kinds??[]).length}|g:${gold?1:0}:${goldNeed(state)}|gr:${grp?1:0}:${groupNeed(state)}:${gCount}|m:${meme?1:0}:${memeNeed(state)}|h:${hok?1:0}:${hokNeed(state)}|a:${isGroupAdmin()?1:0}`;
+  if(!force&&sig===marketRenderSig&&grid.children.length===6&&free.children.length===4){
     tickMarket();updateMarketDot();return;
   }
   marketRenderSig=sig;
   free.querySelectorAll('canvas').forEach(unmountMiniPack);
   grid.querySelectorAll('canvas').forEach(unmountMiniPack);
-  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free meme-free${meme?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_MEME_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_MEME_FREE).name}</div><span class="group-ltd-tag">特殊</span></div><span class="group-pool-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${mCount}</b> 张</span></div><p class="market-timer free-timer" id="memeFreeTimer">${memeNeed(state)}级可免费领取</p><button type="button" class="claim" data-meme-free ${meme?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
+  free.innerHTML=`<div class="offer free famous-offer${gold?' locked':''}"><div class="offer-pack"><canvas data-mini="${MARKET_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="offer-name">${packKind(MARKET_FREE).name}</div><p class="market-timer free-timer" id="freeTimer">${goldNeed(state)}级可免费领取</p><button type="button" class="claim" data-free ${gold?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free group-free${grp?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_GROUP_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_GROUP_FREE).name}</div><span class="group-ltd-tag">限定</span></div><span class="group-pool-pill" id="groupPoolCount"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${gCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="groupFreeTimer">${groupNeed(state)}级可免费领取<span data-cloud-pool-note>${groupPoolNote()}</span></p><button type="button" class="group-open-link" data-open-group>${isGroupAdmin()?'录入 / 管理 ›':'群友问卷 ›'}</button></div><button type="button" class="claim" data-group-free ${grp?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free meme-free${meme?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_MEME_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_MEME_FREE).name}</div><span class="group-ltd-tag">特殊</span></div><span class="group-pool-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${mCount}</b> 张</span></div><p class="market-timer free-timer" id="memeFreeTimer">${memeNeed(state)}级可免费领取</p><button type="button" class="claim" data-meme-free ${meme?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div><div class="offer free hok-free${hok?' locked':''}"><span class="group-free-frame" aria-hidden="true"></span><div class="offer-pack"><canvas data-mini="${MARKET_HOK_FREE}" aria-hidden="true"></canvas></div><div class="free-side"><div class="group-free-head"><div class="group-free-title"><div class="offer-name">${packKind(MARKET_HOK_FREE).name}<span> ×${hokGiftN}</span></div><span class="group-ltd-tag">王者</span></div><span class="group-pool-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .8 10.1 5.9 15.2 8 10.1 10.1 8 15.2 5.9 10.1 .8 8 5.9 5.9Z" fill="currentColor"/></svg>包内 <b>${hCount}</b> 张</span></div><div class="group-free-sub"><p class="market-timer free-timer" id="hokFreeTimer">${hokNeed(state)}级可免费领取</p><button type="button" class="group-open-link" data-open-hok>碎片商店 / 水晶 ›</button></div><button type="button" class="claim" data-hok-free ${hok?'disabled':''}>${FREE_CLAIM_LABEL}</button></div></div>`;
   const freeCanvases=free.querySelectorAll('canvas');
   if(freeCanvases[0])mountMiniPack(freeCanvases[0],MARKET_FREE,.4,-.05);
   if(freeCanvases[1])mountMiniPack(freeCanvases[1],MARKET_GROUP_FREE,.8,.05);
   if(freeCanvases[2])mountMiniPack(freeCanvases[2],MARKET_MEME_FREE,1.2,-.04);
+  if(freeCanvases[3])mountMiniPack(freeCanvases[3],MARKET_HOK_FREE,1.5,.04);
   renderBaseOffer();
   grid.dataset.slot=state.slot;
   const openedKinds=new Set(save.trophy?.kinds??[]);
   grid.innerHTML=state.offers.map((key,i)=>{
     const taken=state.claimed.includes(i),kind=packKind(key),kindName=String(key).split(':')[0];
-    const poolTag=kind.group?`<span class="offer-pool-tag">包内 ${gCount} 张</span>`:kind.curated?`<span class="offer-pool-tag">包内 ${mCount} 张</span>`:'';
+    const poolTag=kind.group?`<span class="offer-pool-tag">包内 ${gCount} 张</span>`:kind.curated?`<span class="offer-pool-tag">包内 ${mCount} 张</span>`:kind.hok?`<span class="offer-pool-tag">包内 ${hCount} 张</span>`:'';
     const newTag=!taken&&!openedKinds.has(kindName)?`<span class="offer-new-tag" data-no-i18n>${safe(D('未开过','New'))}</span>`:'';
     return `<div class="offer shelf-${shelfOf(key)}${kind.famous?' famous-offer':''}${kind.group?' group-offer':''}${kind.curated?' meme-offer':''}${taken?' taken':''}" style="--i:${i}">${newTag}<div class="offer-pack"><canvas data-mini="${key}" aria-hidden="true"></canvas></div><div class="offer-name">${kind.name}</div>${poolTag}<button type="button" class="claim" data-claim="${i}" ${taken?'disabled':''}>${taken?'已领取':'领取'}</button></div>`;
   }).join('');
@@ -9010,6 +9165,24 @@ function claimMemePack(button,state){
   },520);
   updateMarketDot();
 }
+function claimHokPack(button,state){
+  if(hokTaken(state))return;
+  const isFirst=(state.hokClaimLevel??0)===0;
+  const grant=isFirst?MARKET_HOK_FIRST_N:MARKET_HOK_MILESTONE_N;
+  state.hokClaimLevel=hokNeed(state);
+  save.packs[MARKET_HOK_FREE]=(save.packs[MARKET_HOK_FREE]??0)+grant;
+  trophyBump('market',true);storeSave();sfx('claim');checkTrophies(false,'market');
+  const offer=animateMarketClaim(button,SHELF_TIER.gold);
+  button.disabled=true;
+  const timer=byId('hokFreeTimer');if(timer)timer.textContent=hokNeed(state)+'级可免费领取';
+  setTimeout(()=>{
+    offer.classList.remove('claiming');
+    const locked=hokTaken(state);
+    offer.classList.toggle('locked',locked);
+    button.disabled=locked;
+  },520);
+  updateMarketDot();
+}
 function showMarket(){
   if(opening||chestBusy||screen==='market')return;
   sfx('nav');renderMarket(marketState(),false);show('market');
@@ -9018,12 +9191,14 @@ function showMarket(){
 byId('marketButton').addEventListener('click',showMarket);
 byId('marketView').addEventListener('click',event=>{
   if(event.target.closest('[data-open-group]')){sfx('nav');openGroupView();return;}
-  const button=event.target.closest('[data-claim],[data-free],[data-group-free],[data-meme-free],[data-base]');
+  if(event.target.closest('[data-open-hok]')){sfx('nav');openHokDialog('shop');return;}
+  const button=event.target.closest('[data-claim],[data-free],[data-group-free],[data-meme-free],[data-hok-free],[data-base]');
   if(!button||button.disabled)return;
   const state=marketState();
   if('free' in button.dataset){claimGoldPack(button,state);return;}
   if('groupFree' in button.dataset){claimGroupPack(button,state);return;}
   if('memeFree' in button.dataset){claimMemePack(button,state);return;}
+  if('hokFree' in button.dataset){claimHokPack(button,state);return;}
   if('base' in button.dataset){
     if(baseLeft(state))return;
     state.baseAt=Date.now();save.packs[BASE_GIFT]=(save.packs[BASE_GIFT]??0)+BASE_GIFT_N;
@@ -9114,7 +9289,7 @@ function setSkipAnim(on){
   syncSkipAnimUI();
   if(save.skipAnim&&ceremonyActive)skipSingleCeremony();
 }
-let multiCards=[],multiNewSet=new Set(),multiPacks=0,multiKey='',multiBreakout=null,multiGapCount=0,multiRevealing=false,multiTimers=[],multiCanvasRaf=0,multiCeremonyActive=false;
+let multiCards=[],multiNewSet=new Set(),multiPacks=0,multiKey='',multiBreakout=null,multiGapCount=0,multiHokSummary=null,multiRevealing=false,multiTimers=[],multiCanvasRaf=0,multiCeremonyActive=false;
 const PACK_MINI_SVG='<svg class="pile-ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 2.5h11l-.7 1.8.7 10.2a1.2 1.2 0 0 1-1.2 1.3H4.7a1.2 1.2 0 0 1-1.2-1.3l.7-10.2-.7-1.8Z" fill="currentColor" opacity=".18"/><path d="M4.2 3.2h9.6v11.6a1 1 0 0 1-1 1H5.2a1 1 0 0 1-1-1V3.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.2 5.6h9.6M9 7.8l.9 1.9 1.9.9-1.9.9L9 13.4l-.9-1.9-1.9-.9 1.9-.9Z" stroke="currentColor" stroke-width="1.2" fill="currentColor" stroke-linejoin="round"/></svg>';
 let lastPileTotal=null;
 function renderPile(){
@@ -9261,6 +9436,286 @@ function renderColdStreakPill(){
   pill.innerHTML=`<i class="cold-dot" aria-hidden="true"></i><span data-no-i18n>${safe(label)}</span>`;
   pill.setAttribute('aria-label',D(`已连续开出 ${info.count} 包 N，查看手气破冰概率`,`${info.count} N-only packs in a row. View drop rates`));
 }
+function renderHokDock(){
+  const dock=byId('hokDock');if(!dock)return;
+  const kind=packKind(save.currentPack);
+  if(!kind.hok){dock.hidden=true;return;}
+  save.hok=sanitizeHokState(save.hok);
+  const h=save.hok;
+  dock.hidden=false;
+  dock.className='hok-dock'+(h.crystals>0?' has-crystal':'');
+  const crystalBit=h.crystals>0?` · 💎 荣耀水晶 ×${h.crystals}`:'';
+  const cta=h.crystals>0?D('立即自选 UR ›','Claim UR ›'):D('碎片商店 / 水晶 ›','Shard Shop ›');
+  dock.innerHTML=`<i class="hok-dock-dot" aria-hidden="true"></i><span data-no-i18n>皮肤碎片 <b>${h.shards}</b> · 幸运值 <b>${h.luck}/${HOK_LUCK_CAP}</b>${crystalBit}</span><span class="hok-dock-cta" data-no-i18n>${safe(cta)}</span>`;
+}
+let hokDialogTab='shop';
+let hokUrFilter='all';
+let hokDialogTimer=0;
+let hokDialogPaintRaf=0;
+let hokDialogPaintSeq=0;
+let hokStatsCache={len:-1,first:'',last:'',val:null};
+function cachedHokTrophyStats(){
+  const keys=save.keys,len=keys.length,first=len?keys[0]:'',last=len?keys[len-1]:'';
+  if(hokStatsCache.val&&hokStatsCache.len===len&&hokStatsCache.first===first&&hokStatsCache.last===last){
+    return hokStatsCache.val;
+  }
+  const val=computeHokTrophyStats(keys);
+  hokStatsCache={len,first,last,val};
+  return val;
+}
+function stopHokDialogPaint(){
+  hokDialogPaintSeq++;
+  if(hokDialogPaintRaf){cancelAnimationFrame(hokDialogPaintRaf);hokDialogPaintRaf=0;}
+}
+function paintHokDialogCanvases(body){
+  stopHokDialogPaint();
+  const seq=hokDialogPaintSeq;
+  const canvases=[...body.querySelectorAll('canvas[data-hok-pid]')];
+  const paintOne=cv=>{
+    if(!cv.isConnected)return;
+    const p=getHokPersonById(Number(cv.dataset.hokPid));
+    if(p)portrait(cv,p);
+  };
+  const syncCount=Math.min(4,canvases.length);
+  for(let i=0;i<syncCount;i++)paintOne(canvases[i]);
+  if(canvases.length<=syncCount)return;
+  let idx=syncCount;
+  const step=()=>{
+    hokDialogPaintRaf=0;
+    if(seq!==hokDialogPaintSeq)return;
+    const end=Math.min(idx+4,canvases.length);
+    for(;idx<end;idx++)paintOne(canvases[idx]);
+    if(idx<canvases.length)hokDialogPaintRaf=requestAnimationFrame(step);
+  };
+  hokDialogPaintRaf=requestAnimationFrame(()=>{
+    if(seq!==hokDialogPaintSeq)return;
+    hokDialogPaintRaf=requestAnimationFrame(step);
+  });
+}
+const HOK_SHARD_ICO=`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.8 16.8 7.5 10 18.2 3.2 7.5Z" fill="url(#hokShardG)" stroke="#fff4cc" stroke-width="1"/><path d="M10 1.8 13.2 7.5 10 18.2 6.8 7.5Z" fill="#fff8de" opacity=".42"/><defs><linearGradient id="hokShardG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe999"/><stop offset=".55" stop-color="#e59d28"/><stop offset="1" stop-color="#9e5b0a"/></linearGradient></defs></svg>`;
+const HOK_CRYSTAL_ICO=`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.6 16.6 6.8 14.2 17.6 10 19 5.8 17.6 3.4 6.8Z" fill="url(#hokCryG)" stroke="#e9dcff" stroke-width="1"/><path d="M10 1.6 13.4 7.2 10 19 6.6 7.2Z" fill="#ffffff" opacity=".46"/><defs><linearGradient id="hokCryG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a6f0ff"/><stop offset=".45" stop-color="#8b66ff"/><stop offset="1" stop-color="#e048b8"/></linearGradient></defs></svg>`;
+function hokShopCountdownText(now=Date.now()){
+  const end=(shelfSlot(now)+1)*SHELF_INTERVAL;
+  const sec=Math.max(0,Math.ceil((end-now)/1000));
+  return `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+}
+function stopHokDialogTimer(){
+  if(hokDialogTimer){clearInterval(hokDialogTimer);hokDialogTimer=0;}
+  stopHokDialogPaint();
+}
+function startHokDialogTimer(){
+  stopHokDialogTimer();
+  hokDialogTimer=setInterval(()=>{
+    const dlg=byId('hokDialog');
+    if(!dlg||!dlg.open){stopHokDialogTimer();return;}
+    const now=Date.now(),curSlot=slotKey(now);
+    if(save.hok?.shopSlot!==curSlot){
+      renderHokDialog();
+      storeSave();
+      return;
+    }
+    const cd=byId('hokShopTimer');
+    if(cd)cd.textContent=hokShopCountdownText(now);
+  },1000);
+}
+function renderHokDialog(){
+  const dlg=byId('hokDialog'),body=byId('hokDialogBody'),sub=byId('hokDialogSub');
+  if(!dlg||!body)return;
+  const now=Date.now();
+  save.hok=refreshHokShop(sanitizeHokState(save.hok),slotKey(now),ownedKeysSet);
+  const h=save.hok;
+  const emblem=byId('hokDialogEmblem');
+  if(emblem&&emblem.getAttribute('src')!==hokEmblemUrl)emblem.src=hokEmblemUrl;
+  const ownedHokCount=cachedHokTrophyStats().total;
+  const colEl=byId('hokDialogCollection');
+  if(colEl)colEl.innerHTML=`收录 <b>${ownedHokCount}</b> / ${HOK_SKIN_COUNT}`;
+  if(sub)sub.textContent=`重复皮肤自动折算碎片 · 满 ${HOK_LUCK_CAP} 幸运必得荣耀水晶`;
+
+  const strip=byId('hokCurrencyStrip');
+  const drawsLeft=Math.max(0,HOK_LUCK_CAP-h.luck);
+  if(strip){
+    strip.innerHTML=`<div class="hok-cur-pill shard">
+        <span class="hok-cur-ico">${HOK_SHARD_ICO}</span>
+        <div class="hok-cur-copy">
+          <span class="hok-cur-label">皮肤碎片</span>
+          <strong class="hok-cur-val">${number(h.shards)}</strong>
+        </div>
+        <span class="hok-cur-hint">可兑轮换皮肤</span>
+      </div>
+      <div class="hok-cur-pill crystal${h.crystals>0?' ready':''}">
+        <span class="hok-cur-ico">${HOK_CRYSTAL_ICO}</span>
+        <div class="hok-cur-copy">
+          <span class="hok-cur-label">荣耀水晶</span>
+          <strong class="hok-cur-val">×${number(h.crystals)}</strong>
+        </div>
+        <span class="hok-cur-hint">${h.crystals>0?'可自选典藏 UR':`再抽 ${drawsLeft} 次必得`}</span>
+      </div>`;
+  }
+
+  const urAll=getHokUrSkins().map(s=>{
+    const pid=910000000000+s.heroId*100+s.skinIndex,owned=ownedKeysSet.has(`${pid}:0`);
+    return {s,pid,owned};
+  }).sort((a,b)=>Number(a.owned)-Number(b.owned)||a.s.heroId-b.s.heroId||a.s.skinIndex-b.s.skinIndex);
+  const urOwnedCount=urAll.reduce((n,x)=>n+(x.owned?1:0),0);
+
+  const tabShop=byId('hokTabShop'),tabCrystal=byId('hokTabCrystal');
+  if(tabShop){
+    tabShop.setAttribute('aria-selected',String(hokDialogTab==='shop'));
+    tabShop.innerHTML=`<span>碎片商店</span><span class="hok-tab-pill" id="hokShopTimer">${hokShopCountdownText(now)}</span>`;
+  }
+  if(tabCrystal){
+    tabCrystal.setAttribute('aria-selected',String(hokDialogTab==='crystal'));
+    tabCrystal.innerHTML=`<span>荣耀水晶 · 自选 UR</span><span class="hok-tab-pill${h.crystals>0?' ready':''}">${h.crystals>0?`×${h.crystals} 可兑`:`${urOwnedCount}/${urAll.length}`}</span>`;
+  }
+
+  const luckPct=Math.min(100,Math.round((h.luck/HOK_LUCK_CAP)*100));
+  const luckNote=h.crystals>0
+    ?`✨ 荣耀水晶已就绪（当前可用 ×${h.crystals}），可随时自选任意未拥有 UR`
+    :`积分夺宝幸运值 · 再抽 <b>${drawsLeft}</b> 次必得 1 颗荣耀水晶`;
+  const luckBanner=`<div class="hok-luck-card${h.crystals>0?' ready':''}">
+    <div class="hok-luck-head">
+      <span class="hok-luck-title">${luckNote}</span>
+      <span class="hok-luck-frac"><b>${h.luck}</b> / ${HOK_LUCK_CAP}</span>
+    </div>
+    <div class="hok-luck-meter">
+      <div class="hok-luck-bar" role="progressbar" aria-label="积分夺宝幸运值" aria-valuenow="${h.luck}" aria-valuemax="${HOK_LUCK_CAP}">
+        <i class="hok-luck-fill" style="width:${luckPct}%"></i>
+        <span class="hok-luck-tick" style="left:25%" aria-hidden="true"></span>
+        <span class="hok-luck-tick" style="left:50%" aria-hidden="true"></span>
+        <span class="hok-luck-tick" style="left:75%" aria-hidden="true"></span>
+      </div>
+      <span class="hok-luck-cap${h.crystals>0?' lit':''}" title="满 ${HOK_LUCK_CAP} 必得荣耀水晶">${HOK_LUCK_CAP}</span>
+    </div>
+  </div>`;
+
+  if(hokDialogTab==='shop'){
+    const offers=h.shopOffers.map((pid,i)=>({pid,i,person:getHokPersonById(pid)})).filter(x=>x.person);
+    const cardsHtml=offers.length
+      ?offers.map(({pid,i,person})=>{
+        const s=person.hokSkin,key=`${pid}:0`,owned=ownedKeysSet.has(key)||h.shopClaimed.includes(i),cost=hokShopCost(s),canBuy=!owned&&h.shards>=cost;
+        const grade=RARITIES[s.tier].key,shortage=Math.max(0,cost-h.shards);
+        const serialText=`HOK·${String(s.heroId).padStart(3,'0')}-${String(s.skinIndex).padStart(2,'0')}`;
+        const btnLabel=owned?'✓ 已收录':canBuy?`兑换 · ${cost} 碎片`:`还差 ${shortage} 碎片`;
+        return `<article class="hok-exchange-item rarity-frame ${grade}${owned?' owned':''}">
+          <div class="hok-ex-plate">
+            <div class="hok-ex-thumb">
+              <canvas data-hok-pid="${pid}" width="84" height="44" aria-hidden="true"></canvas>
+              <span class="hok-ex-lane">${safe(s.lane)}</span>
+              ${owned?'<span class="hok-ex-stamp">已收录</span>':''}
+            </div>
+            <div class="hok-ex-meta">
+              <div class="hok-ex-title"><strong>${safe(s.name)}</strong><span class="rarity ${grade}">${grade}</span></div>
+              <div class="hok-ex-sub"><span>${safe(s.hero)} · ${safe(s.tag)}</span><code class="hok-ex-serial">${serialText}</code></div>
+            </div>
+            <button type="button" class="hok-ex-btn${owned?' is-owned':canBuy?' can-buy':''}" data-hok-buy="${i}" ${canBuy?'':'disabled'}>${btnLabel}</button>
+          </div>
+        </article>`;
+      }).join('')
+      :`<div class="hok-empty-state">你已经集齐全部伴生 / 勇者 / 史诗皮肤啦！</div>`;
+    body.innerHTML=`${luckBanner}<div class="hok-exchange-grid">${cardsHtml}</div><div class="hok-shop-rules"><b>碎片折算规则</b><span>重复皮肤自动转化：N +1 · R +2 · SR +5 · SSR +12 · UR +30 碎片。橱窗每 3 分钟自动轮换 4 款未拥有皮肤。</span></div>`;
+  }else{
+    const urCounts={
+      all:urAll.length,
+      unowned:urAll.length-urOwnedCount,
+      dc:urAll.filter(x=>x.s.tag==='荣耀典藏').length,
+      ws:urAll.filter(x=>x.s.tag.includes('无双')).length,
+      zp:urAll.filter(x=>x.s.tag==='珍品传说').length,
+    };
+    const filteredUr=urAll.filter(x=>{
+      if(hokUrFilter==='unowned')return !x.owned;
+      if(hokUrFilter==='dc')return x.s.tag==='荣耀典藏';
+      if(hokUrFilter==='ws')return x.s.tag.includes('无双');
+      if(hokUrFilter==='zp')return x.s.tag==='珍品传说';
+      return true;
+    });
+    const filterBar=`<div class="hok-ur-filters" role="group" aria-label="UR 皮肤筛选">
+      ${[
+        ['all',`全部 ${urCounts.all}`],
+        ['unowned',`未拥有 ${urCounts.unowned}`],
+        ['dc',`荣耀典藏 ${urCounts.dc}`],
+        ['ws',`无双 ${urCounts.ws}`],
+        ['zp',`珍品传说 ${urCounts.zp}`],
+      ].map(([id,label])=>`<button type="button" class="hok-ur-chip" data-hok-ur-filter="${id}" aria-pressed="${hokUrFilter===id}">${label}</button>`).join('')}
+    </div>`;
+    const cardsHtml=filteredUr.length
+      ?filteredUr.map(({s,pid,owned})=>{
+        const canClaim=!owned&&h.crystals>=1;
+        const serialText=`HOK·${String(s.heroId).padStart(3,'0')}-${String(s.skinIndex).padStart(2,'0')}`;
+        const btnLabel=owned?'✓ 已收录':canClaim?'💎 自选典藏':`差 ${drawsLeft} 抽得水晶`;
+        return `<article class="hok-exchange-item rarity-frame UR ur${owned?' owned':''}">
+          <div class="hok-ex-plate">
+            <div class="hok-ex-thumb">
+              <canvas data-hok-pid="${pid}" width="84" height="44" aria-hidden="true"></canvas>
+              <span class="hok-ex-lane">${safe(s.lane)}</span>
+              ${owned?'<span class="hok-ex-stamp">已收录</span>':`<span class="hok-ex-tag">${safe(s.tag)}</span>`}
+            </div>
+            <div class="hok-ex-meta">
+              <div class="hok-ex-title"><strong>${safe(s.name)}</strong><span class="rarity UR">UR</span></div>
+              <div class="hok-ex-sub"><span>${safe(s.hero)}</span><code class="hok-ex-serial">${serialText}</code></div>
+            </div>
+            <button type="button" class="hok-ex-btn ur-btn${owned?' is-owned':canClaim?' can-buy':''}" data-hok-crystal="${pid}" ${canClaim?'':'disabled'}>${btnLabel}</button>
+          </div>
+        </article>`;
+      }).join('')
+      :`<div class="hok-empty-state">当前筛选下已全部收录！</div>`;
+    body.innerHTML=`${luckBanner}${filterBar}<div class="hok-exchange-grid">${cardsHtml}</div>`;
+  }
+  paintHokDialogCanvases(body);
+}
+function openHokDialog(tab='shop'){
+  const dlg=byId('hokDialog');if(!dlg)return;
+  hokDialogTab=tab;
+  const prevSlot=save.hok?.shopSlot;
+  renderHokDialog();
+  if(save.hok?.shopSlot!==prevSlot)storeSave();
+  if(!dlg.open)dlg.showModal();
+  startHokDialogTimer();
+  byId('hokDialogTitle')?.focus({preventScroll:true});
+}
+byId('hokDialog')?.addEventListener('close',()=>{stopHokDialogTimer();if(screen==='home')wakePack();kickMini();});
+byId('dialog')?.addEventListener('close',()=>{if(screen==='home')wakePack();kickMini();});
+byId('hokDock')?.addEventListener('click',()=>{
+  sfx('nav');
+  openHokDialog((save.hok?.crystals??0)>0?'crystal':'shop');
+});
+byId('hokDialogClose')?.addEventListener('click',()=>{sfx('nav');byId('hokDialog')?.close();});
+byId('hokTabShop')?.addEventListener('click',()=>{if(hokDialogTab==='shop')return;sfx('tick');hokDialogTab='shop';renderHokDialog();});
+byId('hokTabCrystal')?.addEventListener('click',()=>{if(hokDialogTab==='crystal')return;sfx('tick');hokDialogTab='crystal';renderHokDialog();});
+byId('multiSummary')?.addEventListener('click',event=>{
+  const btn=event.target.closest('[data-open-hok-tab]');
+  if(!btn)return;
+  sfx('nav');openHokDialog(btn.dataset.openHokTab||'shop');
+});
+byId('hokDialogBody')?.addEventListener('click',event=>{
+  const filterBtn=event.target.closest('[data-hok-ur-filter]');
+  if(filterBtn){
+    const next=filterBtn.dataset.hokUrFilter||'all';
+    if(next!==hokUrFilter){sfx('tick');hokUrFilter=next;renderHokDialog();}
+    return;
+  }
+  const buyBtn=event.target.closest('[data-hok-buy]');
+  if(buyBtn&&!buyBtn.disabled){
+    const res=redeemHokShopOffer(sanitizeHokState(save.hok),Number(buyBtn.dataset.hokBuy),ownedKeysSet);
+    if(!res)return;
+    save.hok=res.nextState;
+    recordOwnedKey(res.key,res.person.tier);
+    if(save.trophy?.n)save.trophy.n.hokShop=(save.trophy.n.hokShop??0)+1;
+    storeSave();counters();renderHokDock();sfx('claim');checkTrophies(false);
+    byId('hokDialog')?.close();
+    renderPerson(res.person,'home',false,{quick:true,notice:{tone:'gapfill',text:`碎片商店兑换成功 · 消耗 ${res.cost} 皮肤碎片，收录「${res.skin.hero}·${res.skin.name}」`}});
+    return;
+  }
+  const cryBtn=event.target.closest('[data-hok-crystal]');
+  if(cryBtn&&!cryBtn.disabled){
+    const res=redeemHokCrystal(sanitizeHokState(save.hok),Number(cryBtn.dataset.hokCrystal),ownedKeysSet);
+    if(!res)return;
+    save.hok=res.nextState;
+    recordOwnedKey(res.key,res.person.tier);
+    storeSave();counters();renderHokDock();sfx('claim');checkTrophies(false);
+    byId('hokDialog')?.close();
+    renderPerson(res.person,'home',false,{quick:true,notice:{tone:'high',text:`💎 荣耀水晶自选成功 · 典藏收录「${res.skin.hero}·${res.skin.name}」`}});
+  }
+});
 function updateDrawRow(){
   const row=byId('drawRow');if(!row)return;
   const owned=save.packs[save.currentPack]??0,count=drawStock(),per=packCards(save.currentPack),locked=drawNamePack();
@@ -9269,6 +9724,7 @@ function updateDrawRow(){
   byId('multiSwitchText').textContent=D('连抽','Multi');
   syncSkipAnimUI();
   renderColdStreakPill();
+  renderHokDock();
   row.classList.toggle('off',!on);
   if(!on)return;
   single.disabled=!owned;
@@ -9413,8 +9869,10 @@ function drawMany(){
   if(count<2||!hasPack())return;
   stopMultiCeremony();
   const per=packCards(packKey),pity=packPityProgress(),cards=[],newSet=new Set();
-  const packDef=packKind(packKey),canBreakout=packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous;
+  const packDef=packKind(packKey),canBreakout=packDef.weights===BASE_CARD_WEIGHTS&&!packDef.group&&!packDef.famous&&!packDef.hok;
   let bestBreakout=null,gapHits=0;
+  const hokBatchDraws=[];
+  const preOwnedForHok=packDef.hok?new Set(ownedKeysSet):null;
   for(let p=0;p<count;p++){
     const prevDry=save.trophy?.n?.dry??0;
     const people=[];
@@ -9422,6 +9880,9 @@ function drawMany(){
       const next=drawFromPack(packKey,save.drama,pity.lv);
       const who=availableWish(next.person,new Set(save.wishHistory));
       const k=personKey(who);
+      if(packDef.hok&&who.isHok&&who.hokSkin){
+        hokBatchDraws.push({skin:who.hokSkin,upgradedFrom:next.hokUpgrade??null});
+      }
       if(!ownedKeysSet.has(k)){
         newSet.add(k);
         if(detectGapDiscovery(who))gapHits++;
@@ -9441,12 +9902,23 @@ function drawMany(){
     save.draws++;trophyDay();
     cards.push(...people);
   }
+  let hokSummary=null;
+  if(packDef.hok&&hokBatchDraws.length){
+    save.hok=sanitizeHokState(save.hok);
+    const out=applyHokDrawOutcome(save.hok,hokBatchDraws,preOwnedForHok);
+    save.hok=out.nextState;
+    hokSummary=out;
+    if(save.trophy?.n){
+      if(out.upgradeCount>0)save.trophy.n.hokLeap=(save.trophy.n.hokLeap??0)+out.upgradeCount;
+      if(hasAllFiveHokLanes(hokBatchDraws.map(d=>d.skin)))save.trophy.n.hokFive=(save.trophy.n.hokFive??0)+1;
+    }
+  }
   save.packs[packKey]-=count;
   if(!save.packs[packKey])delete save.packs[packKey];
   save.currentPack=pickNextPackAfterMulti(save.packs,packKey,multiOn());
   if(save.pending?.pack===packKey){pending=null;save.pending=null;}
   addCharge(cards.map(p=>p.tier));
-  multiCards=cards;multiNewSet=newSet;multiPacks=count;multiKey=packKey;multiBreakout=bestBreakout;multiGapCount=gapHits;
+  multiCards=cards;multiNewSet=newSet;multiPacks=count;multiKey=packKey;multiBreakout=bestBreakout;multiGapCount=gapHits;multiHokSummary=hokSummary;
   storeSave();syncCurrentPack();counters();
   showMulti(true);
 }
@@ -9471,13 +9943,28 @@ function renderMulti(animate=false){
   if(multiGapCount>0){
     chips.push(`<span class="multi-chip gap-chip" data-no-i18n>${safe(D(`补缺新条目 ×${multiGapCount}`,`Gaps filled ×${multiGapCount}`))}</span>`);
   }
+  if(multiHokSummary){
+    if(multiHokSummary.upgradeCount>0){
+      chips.push(`<span class="multi-chip hok-upgrade-chip" data-no-i18n>✦ 品质跃迁 ×${multiHokSummary.upgradeCount}</span>`);
+    }
+    if(multiHokSummary.shardsGained>0){
+      chips.push(`<span class="multi-chip hok-shard-chip" data-no-i18n>重复转化 +${multiHokSummary.shardsGained} 碎片</span>`);
+    }
+    if(multiHokSummary.crystalsGained>0){
+      chips.push(`<button type="button" class="multi-chip hok-crystal-chip" data-open-hok-tab="crystal" data-no-i18n>💎 荣耀水晶 +${multiHokSummary.crystalsGained} · 自选 UR ›</button>`);
+    }else{
+      const h=sanitizeHokState(save.hok);
+      chips.push(`<button type="button" class="multi-chip hok-shard-chip" data-open-hok-tab="${h.crystals>0?'crystal':'shop'}" data-no-i18n>幸运 ${h.luck}/${HOK_LUCK_CAP} · 碎片 ${h.shards}${h.crystals>0?` · 💎×${h.crystals}`:''} ›</button>`);
+    }
+  }
   summary.innerHTML=chips.join('');
   const markedNew=new Set();
   list.innerHTML=order.map(({p,index},i)=>{
     const key=personKey(p),isNew=multiNewSet.has(key)&&!markedNew.has(key);
     if(isNew)markedNew.add(key);
-    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.place);
-    const ageText=p.isGroup?(p.mbti||p.role||''):localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
+    const hokOut=multiHokSummary?.outcomes?.[index]??null;
+    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.place);
+    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?(hokOut?.shardsGained?`+${hokOut.shardsGained}碎片`:p.hokSkin.tag):localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
     const cls=playAnim?'mcard':'mcard instant flipped';
     return `<div class="${cls}" data-mpos="${i}" data-multi-idx="${index}" style="--deal-delay:${Math.min(i,14)*34}ms">
       <div class="mcard-inner">
@@ -9485,7 +9972,7 @@ function renderMulti(animate=false){
         <div class="mcard-front t${p.tier}">
           <article class="binder-card rarity-frame ${RARITIES[p.tier].key}">
             <button type="button" class="binder-open" data-multi="${index}">
-              <span class="thumb"><canvas width="336" height="176" aria-hidden="true"></canvas>${isNew?'<span class="mcard-new">NEW</span>':''}</span>
+              <span class="thumb"><canvas width="336" height="176" aria-hidden="true"></canvas>${isNew?'<span class="mcard-new">NEW</span>':''}${hokOut?.upgradedFrom?'<span class="mcard-upgrade">✦跃迁</span>':''}</span>
               <span class="binder-meta" data-no-i18n><strong>${safe(dispName)}</strong><small>${safe(dispPlace)}${ageText?' · '+safe(ageText):''}</small></span>
             </button>
             <div class="portrait-meta binder-portrait-meta">${serial(p)}${cardGrade(p,key)}</div>
@@ -10380,12 +10867,24 @@ const TROPHY_TRACKS=[
   {id:'cohort',name:'同龄人',goal:n=>`收集 ${n} 位同一年出生的人`,steps:[[3,TW],[6,TB],[12,TP],[20,TX]],value:s=>s.cohortMax},
   {id:'y2k',name:'新世纪',goal:n=>`收集 ${n} 位 2000 年以后出生的人`,steps:[[10,TW],[40,TB],[120,TP],[260,TX]],value:s=>s.millennial},
   {id:'reunion',name:'重逢',goal:n=>`收集 ${n} 对同一人物不同年龄的卡`,steps:[[1,TB],[3,TP],[8,TO],[15,TX]],value:s=>s.reunion},
+  {id:'hok_wardrobe',hok:true,name:'衣橱',goal:n=>`收集 ${n} 款王者皮肤`,steps:[[10,TW],[50,TB],[150,TP],[300,TO],[500,TX]],value:s=>s.hok.total},
+  {id:'hok_lanes',hok:true,name:'补位王',goal:n=>`五条分路各收集 ${n} 款王者皮肤`,steps:[[3,TW],[10,TB],[25,TP],[50,TO],[80,TX]],value:s=>s.hok.laneMin},
+  {id:'hok_fan',hok:true,name:'真爱粉',goal:n=>`同一位英雄收集 ${n} 款皮肤`,steps:[[3,TW],[5,TB],[7,TP],[9,TO],[10,TX]],value:s=>s.hok.heroMax},
+  {id:'hok_master',hok:true,name:'国标',goal:n=>`集齐 ${n} 位英雄的全部皮肤`,steps:[[1,TB],[3,TP],[8,TO],[15,TX]],value:s=>s.hok.heroFull},
+  {id:'hok_leap',hok:true,name:'翻盘',goal:n=>`触发 ${n} 次王者皮肤品质跃迁`,steps:[[1,TW],[5,TB],[15,TP],[30,TO],[50,TX]],value:()=>tn('hokLeap')},
+  {id:'hok_f2p',hok:true,name:'零氪党',goal:n=>`在碎片商店兑换 ${n} 款皮肤`,steps:[[1,TW],[3,TB],[8,TP],[15,TO],[25,TX]],value:()=>tn('hokShop')},
+  {id:'hok_crystal',hok:true,name:'水晶',goal:n=>`收集 ${n} 款王者 UR 皮肤`,steps:[[1,TB],[4,TP],[10,TO],[20,TX]],value:s=>s.hok.ur},
+  {id:'hok_couple',hok:true,name:'吃狗粮',goal:n=>`收集 ${n} 款情侣或情人节皮肤`,steps:[[2,TW],[6,TB],[12,TP],[20,TO],[28,TX]],value:s=>s.hok.couple},
+  {id:'hok_zodiac',hok:true,name:'拜年',goal:n=>`收集 ${n} 款生肖年限皮肤`,steps:[[1,TW],[5,TB],[12,TP],[22,TO],[35,TX]],value:s=>s.hok.zodiac},
+  {id:'hok_esports',hok:true,name:'看比赛',goal:n=>`收集 ${n} 款赛事或 FMVP 皮肤`,steps:[[1,TW],[4,TB],[10,TP],[18,TO],[26,TX]],value:s=>s.hok.esports},
+  {id:'hok_collab',hok:true,name:'跨界',goal:n=>`收集 ${n} 款正版联动皮肤`,steps:[[1,TW],[5,TB],[12,TP],[22,TO],[35,TX]],value:s=>s.hok.collab},
+  {id:'hok_five',hok:true,name:'五排',goal:n=>`${n} 次在王者连抽中同时集齐 5 条分路`,steps:[[1,TP],[5,TO],[15,TX]],value:()=>tn('hokFive')},
   {id:'total',name:'奖杯',goal:n=>`获得 ${n} 个奖杯`,steps:[[20,TW],[60,TB],[110,TP],[170,TO],[230,TX]],value:s=>s.total},
 ];
 const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.steps[k][1];
 const trophyMemo=new Map();
 const DERIVED_CACHE_KEY='100bcards-derived-v2:'+STORE;
-const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads']);
+const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads','hok_leap','hok_f2p','hok_five']);
 var trophyAcc=null;let trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
 function derivedGroupSig(){return cloudMode?'cloud:'+appliedPoolSig:groupRosterSig(activeGroupRoster());}
 function ownGroupCardId(){
@@ -10395,7 +10894,7 @@ function ownGroupCardId(){
   return own.card?.id??(own.uid?GROUP_ID_BASE+own.uid:0);
 }
 function resetTrophyAcc(){
-  trophyAcc=null;derivedCachedLen=0;
+  trophyAcc=null;derivedCachedLen=0;hokStatsCache={len:-1,first:'',last:'',val:null};
   if(trophyWarmTimer){clearTimeout(trophyWarmTimer);trophyWarmTimer=0;}
   if(derivedSaveTimer){clearTimeout(derivedSaveTimer);derivedSaveTimer=0;}
 }
@@ -10529,6 +11028,7 @@ function trophyStatsFromAcc(a){
     lopsided:a.lopsided,blessed:a.blessed,jinxed:a.jinxed,twilight:a.twilight,octogenarian:a.octogenarian,
     polymath:a.polymath,blank:a.blank,millennial:a.millennial,
     wishes:a.wishes.size,cohortMax:a.cohortMax,reunion:countReunions(save.keys),
+    hok:cachedHokTrophyStats(),
   };
 }
 function trophyStats(){
@@ -10660,15 +11160,35 @@ function trophyOnPack(packKey,people){ // counted at the tear; banners wait for 
   const h=new Date().getHours();if(h>=23||h<5)add('night');else if(h>=5&&h<9)add('dawn');
 }
 // ---- the trophy screen ----
+let trophyTab='all';
+let lastTrophyStates=null;
 function renderTrophies(states=trophyStates()){
-  const rows=states.slice().sort((a,b)=>a.done-b.done||b.ratio-a.ratio||b.reached-a.reached);
-  const got=states.reduce((n,s)=>n+s.reached,0),all=states.reduce((n,s)=>n+s.track.steps.length,0);
+  lastTrophyStates=states;
+  const tabWrap=byId('trophyTabs');
+  if(tabWrap){
+    tabWrap.querySelectorAll('[data-trophy-tab]').forEach(btn=>{
+      btn.setAttribute('aria-pressed',String(btn.dataset.trophyTab===trophyTab));
+    });
+  }
+  const filtered=trophyTab==='hok'?states.filter(s=>s.track.hok):trophyTab==='classic'?states.filter(s=>!s.track.hok):states;
+  const rows=filtered.slice().sort((a,b)=>a.done-b.done||b.ratio-a.ratio||b.reached-a.reached);
+  const got=filtered.reduce((n,s)=>n+s.reached,0),all=filtered.reduce((n,s)=>n+s.track.steps.length,0);
   byId('trophyCount').innerHTML=`<b>${got}</b> / ${all}`;
   byId('trophyList').innerHTML=rows.map((s,i)=>{
     const {track}=s,pips=track.steps.map((_,k)=>`<i class="${k<s.reached?'on':''}"></i>`).join('');
-    return `<div class="trophy-row${s.done?' done':''}${s.reached?'':' none'}" style="--i:${Math.min(i,14)}">${cupIcon(stepGrade(track,s.reached-1))}<div class="t-main"><div class="t-head"><b>${track.name}</b><span class="t-pips">${pips}</span></div><div class="t-goal">${track.goal(s.target)}</div>${s.done?'':`<div class="t-bar"><i style="width:${Math.round(s.ratio*100)}%"></i></div>`}</div>${s.done?'':`<span class="t-num">${number(Math.min(s.value,s.target))}/${number(s.target)}</span>`}</div>`;
+    const hokBadge=track.hok&&trophyTab==='all'?`<span class="t-hok-tag">王者</span>`:'';
+    return `<div class="trophy-row${track.hok?' hok-trophy':''}${s.done?' done':''}${s.reached?'':' none'}" style="--i:${Math.min(i,14)}">${cupIcon(stepGrade(track,s.reached-1))}<div class="t-main"><div class="t-head"><b>${track.name}</b>${hokBadge}<span class="t-pips">${pips}</span></div><div class="t-goal">${track.goal(s.target)}</div>${s.done?'':`<div class="t-bar"><i style="width:${Math.round(s.ratio*100)}%"></i></div>`}</div>${s.done?'':`<span class="t-num">${number(Math.min(s.value,s.target))}/${number(s.target)}</span>`}</div>`;
   }).join('');
 }
+byId('trophyTabs')?.addEventListener('click',event=>{
+  const btn=event.target.closest('[data-trophy-tab]');
+  if(!btn)return;
+  const next=btn.dataset.trophyTab||'all';
+  if(next===trophyTab)return;
+  sfx('tick');trophyTab=next;
+  const curStates=lastTrophyStates||(trophyAcc&&save.keys.length-trophyAcc.len>60?trophyStates(trophyStatsFromAcc(trophyAcc)):trophyStates());
+  renderTrophies(curStates);
+});
 function showTrophies(){
   if(opening||chestBusy||screen==='trophy')return;
   sfx('nav');show('trophy');

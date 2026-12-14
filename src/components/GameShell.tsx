@@ -176,6 +176,13 @@ export function GameShell() {
                 aria-label="当前连开 N 状态与破冰概率说明"
               />
             </div>
+            <button
+              type="button"
+              className="hok-dock"
+              id="hokDock"
+              hidden
+              aria-label="打开王者皮肤碎片商店与荣耀水晶兑换"
+            />
           </section>
 
           <section className="result" id="resultView" hidden aria-label="抽到的人生档案">
@@ -270,6 +277,11 @@ export function GameShell() {
 
           <section className="market trophy" id="trophyView" hidden aria-labelledby="trophyTitle">
             <h2 id="trophyTitle">奖杯<span className="trophy-count" id="trophyCount" /></h2>
+            <div className="binder-tabs trophy-tabs" id="trophyTabs" role="tablist" aria-label="奖杯分类">
+              <button type="button" data-trophy-tab="all" aria-pressed="true">全部</button>
+              <button type="button" data-trophy-tab="classic" aria-pressed="false">经典</button>
+              <button type="button" data-trophy-tab="hok" aria-pressed="false">王者</button>
+            </div>
             <div className="trophy-list" id="trophyList" />
           </section>
 
@@ -381,6 +393,32 @@ export function GameShell() {
       <dialog id="dialog" {...({ closedby: 'any' } as Record<string, string>)} aria-labelledby="dialogTitle">
         <div className="dialog-head"><h2 id="dialogTitle" tabIndex={-1} /></div>
         <div className="dialog-body" id="dialogBody" />
+      </dialog>
+      <dialog id="hokDialog" className="hok-dialog" {...({ closedby: 'any' } as Record<string, string>)} aria-labelledby="hokDialogTitle">
+        <div className="hok-vault-hero">
+          <div className="hok-vault-frame" aria-hidden="true" />
+          <div className="hok-dialog-head">
+            <div className="hok-vault-brand">
+              <span className="hok-vault-emblem-ring" aria-hidden="true">
+                <img id="hokDialogEmblem" className="hok-vault-emblem" alt="" />
+              </span>
+              <div className="hok-dialog-title-wrap">
+                <div className="hok-dialog-title-row">
+                  <h2 id="hokDialogTitle" tabIndex={-1}>王者夺宝 · 珍宝阁</h2>
+                  <span className="hok-vault-collection" id="hokDialogCollection" />
+                </div>
+                <p className="hok-dialog-sub" id="hokDialogSub" />
+              </div>
+            </div>
+            <button type="button" className="hok-dialog-close" id="hokDialogClose" aria-label="关闭">×</button>
+          </div>
+          <div className="hok-currency-strip" id="hokCurrencyStrip" />
+        </div>
+        <div className="hok-dialog-tabs" role="tablist" aria-label="王者兑换栏目">
+          <button type="button" role="tab" id="hokTabShop" className="hok-tab" aria-selected="true">碎片商店</button>
+          <button type="button" role="tab" id="hokTabCrystal" className="hok-tab" aria-selected="false">荣耀水晶自选 UR</button>
+        </div>
+        <div className="hok-dialog-body" id="hokDialogBody" />
       </dialog>
     </>
   );

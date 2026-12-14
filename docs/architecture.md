@@ -19,14 +19,15 @@ This document is the ordered map of the repository: composition, modules, seams,
 ├── src/
 │   ├── main.tsx                      # React 19 root mount + modular CSS entry imports
 │   ├── App.tsx                       # Root shell wiring Zustand store & imperative game engine lifecycle
-│   ├── assets/fonts/                 # Externalized Archive WOFF fonts (archive-400.woff, archive-750.woff)
-│   ├── styles/                       # Domain CSS, including 06-cloud.css for account dialogs
+│   ├── assets/                       # Externalized Archive WOFF fonts & Honor of Kings pack crest assets
+│   ├── styles/                       # Domain CSS (01..07), including 06-cloud.css & 07-hok-pack.css
 │   ├── components/                   # React shell, ceremonies, and AccountPanel
 │   ├── stores/                       # Zustand engine/shell snapshots
 │   ├── sync/                         # Cloud controller, account-local persistence, and protocol tests
 │   ├── core/                         # Pure TypeScript domain logic + colocated Vitest unit tests (__tests__/)
 │   │   ├── types.ts                  # Shared domain types
-│   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme milestones
+│   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme/hok milestones
+│   │   ├── hok-pack.ts               # Honor of Kings pack draws, quality leap, shards/shop, crystals & 12 trophy evaluators
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve
 │   │   ├── admin-auth.ts             # Standalone local roster preview gate
@@ -38,9 +39,10 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── abilities.js              # Shared original ability registry
 │   │   ├── historical-data.js        # Historical figure catalog & Latinized name tables
 │   │   ├── meme-data.js              # Curated 50-card Internet Meme Pack dataset (with source attribution)
+│   │   ├── hok-skins.json            # 728-skin Honor of Kings catalog split into immutable data-hok chunk
 │   │   ├── s2t-data.js               # Simplified->Traditional CJK lookup tables (eagerly loaded for fuzzy search)
 │   │   └── i18n-data.js              # 17-language localization tables (lazy-loaded on demand for non-zh locales)
-│   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js + .d.ts)
+│   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js, hok-portrait.ts)
 ├── server/                           # Hono/Better Auth API, SQLite service/events, migrations, tests
 ├── dist-server/                      # Generated Node entry points and copied SQL migrations
 ├── assets/                           # Preview visuals and repository media
@@ -59,12 +61,13 @@ The default build emits a standalone static bundle in `dist/` (`base: './'`) and
    - `GameShell.tsx`, `MultiCeremonyOverlay.tsx`, and `GroupSummonOverlay.tsx` own the semantic DOM structure, including `<dialog id="dialog" closedby="any">` for native light-dismiss dialogs (with feature-detected fallback in the runtime).
    - `useAppStore.ts` (Zustand) mirrors engine snapshots. `AccountPanel.tsx` subscribes to the cloud controller for invitation registration, login, enrollment, recovery, and account-data actions. `AdminPanel.tsx` owns invitation and scoped API-credential tools.
 2. **Pure TypeScript domain core (`src/core/`)**
-   - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`), `群友限定包` (`group:1`), and `网络迷因包` (`meme:1`, purple special-pack shelf).
+   - **Market rules (`market-rules.ts`)**: 3-minute rotating shelf (`SHELF_INTERVAL = 3 * 60 * 1000`), 5-minute basic-pack cooldown (`BASE_CD`), and parallel level-milestone free-claim ladders for `黄金名人包` (`goldFamous:1`), `群友限定包` (`group:1`), `网络迷因包` (`meme:1`), and `王者卡包` (`hok:1`, Lv.1 starter ×5 + purple special-pack shelf).
+   - **Honor of Kings pack core (`hok-pack.ts`)**: 728-skin catalog lookup (`910_000_000_000` namespace), same-hero quality leap (`14%`), duplicate-to-shard conversion, 3-minute rotating 4-slot unowned Shard Shop, 60-draw Luck Meter -> Honor Crystal UR self-selection, and 12 dedicated trophy evaluators.
    - **Fuzzy binder search (`binder-search.ts`)**: Unicode NFKD / full-width / S2T–T2S normalization, 4-tier matching (exact/prefix, substring, subsequence, bounded Damerau–Levenshtein), multi-token `AND`, and exact rarity tokens.
    - **Psychometric scoring (`group-psychometrics.ts`)**: Deterministic 20-question scoring, Q19 L-scale compression, six-attribute generation, group talents, and an R/SR-centered rarity curve blending all-around mean (`58%`) with top-2 standout strengths (`42%`); see [ADR 0007](decisions/0007-group-psychometric-rarity-calibration.md).
    - **Admin boundary (`admin-auth.ts`)**: Passphrase verification (`verifyGroupAdminPass`) and `sessionStorage` session isolation (`isGroupAdmin`).
 3. **Code-split static data (`src/data/`) & externalized assets (`src/assets/fonts/`)**
-   - `historical-data.js` (including `meme-data.js`) and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-i18n-*.js`) so code edits do not invalidate megabytes of cached localization/historical data. `s2t-data.js` stays eager for fuzzy CJK search while `i18n-data.js` lazy-loads on demand for non-`zh` locales.
+   - `historical-data.js` (including `meme-data.js`), `hok-skins.json`, and `i18n-data.js` split into immutable content-hashed Vite chunks (`data-historical-*.js`, `data-hok-*.js`, `data-i18n-*.js`) so code edits do not invalidate cached catalog or localization data. `s2t-data.js` stays eager for fuzzy CJK search while `i18n-data.js` lazy-loads on demand for non-`zh` locales.
    - Binary `Archive` WOFF fonts are served as external hashed files with `font-size-adjust: from-font` for layout stability.
 4. **Imperative WebGL / Canvas / Audio runtime (`src/engine/bootstrap-game.js`)**
    - Owns the 60fps WebGL 3D booster pack renderer (including custom starry-gold `群友限定包`), procedural `84×44` animated pixel portraits, `26×26` QQ-avatar pixelizer, 3-act 10-pull ceremony, fullscreen anime-gacha group summon ceremony (`#groupSummon`), and Web Audio synthesizer.

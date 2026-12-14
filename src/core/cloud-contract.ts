@@ -92,7 +92,7 @@ export function validateDraft(value: unknown, complete = false): GroupDraft {
   // Source identifiers are intentionally omitted from all cloud DTOs.
   return { questionnaireVersion: QUESTIONNAIRE_VERSION, name, role, wish, birthday, mbti, answers, avatar, consent: value.consent === true };
 }
-const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards','tierCounts']);
+const SAVE_FIELDS = new Set(['keys','favorites','pending','draws','sound','skipAnim','guideSeen','wishHistory','cardWishes','drama','packs','baseLimited','chests','pity','pitySR','urPity','currentPack','market','gifted','pastLives','nameOverrides','freeUsed','giftDay','trophy','level','parked','localGroupCards','tierCounts','hok']);
 const FORBIDDEN_SAVE_KEYS = new Set(['__proto__','prototype','constructor','qq','qqUrl','answers','deterministic','password','token','session']);
 const textEncoder = new TextEncoder();
 function isValidCardKey(k: unknown): k is string {

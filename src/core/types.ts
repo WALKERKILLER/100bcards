@@ -9,6 +9,7 @@ export interface MarketState {
   goldClaimLevel: number;
   groupClaimLevel: number;
   memeClaimLevel?: number;
+  hokClaimLevel?: number;
   baseAt: number;
   goldClaims?: number;
 }

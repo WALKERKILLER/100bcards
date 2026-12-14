@@ -109,14 +109,28 @@ try {
   await sleep(350);
   const trophyCheck = await cdp.eval(`(() => {
     const text = document.getElementById('trophyList')?.textContent || '';
-    const expected = ['名流','有梗','面基','十六型','十二宫','照镜子','偏科','天选','倒霉蛋','尾声','暮年','全才','纯白','心愿','同龄人','新世纪','重逢'];
+    const expected = [
+      '名流','有梗','面基','十六型','十二宫','照镜子','偏科','天选','倒霉蛋','尾声','暮年','全才','纯白','心愿','同龄人','新世纪','重逢',
+      '衣橱','补位王','真爱粉','国标','翻盘','零氪党','水晶','吃狗粮','拜年','看比赛','跨界','五排',
+    ];
+    const excluded = ['小鲁班','机甲迷'].filter(name => text.includes(name));
     return {
       visible: !document.getElementById('trophyView').hidden,
       count: document.querySelectorAll('#trophyList > *').length,
       missing: expected.filter(name => !text.includes(name)),
+      excluded,
     };
   })()`);
-  assert(trophyCheck.visible && trophyCheck.count >= 62 && trophyCheck.missing.length === 0, `trophy view renders all ${trophyCheck.count} achievement tracks including 17 new tracks`);
+  assert(
+    trophyCheck.visible && trophyCheck.count >= 74 && trophyCheck.missing.length === 0 && trophyCheck.excluded.length === 0,
+    `trophy view renders all ${trophyCheck.count} achievement tracks including 12 HOK tracks`,
+  );
+  await cdp.eval(`document.querySelector('#trophyTabs [data-trophy-tab="hok"]')?.click()`);
+  await sleep(160);
+  const hokTabCount = await cdp.eval(`document.querySelectorAll('#trophyList > *').length`);
+  assert(hokTabCount === 12, `HOK trophy tab filters cleanly to 12 tracks (got ${hokTabCount})`);
+  await cdp.eval(`document.querySelector('#trophyTabs [data-trophy-tab="all"]')?.click()`);
+  await sleep(120);
 
   await cdp.eval(`document.getElementById('dataButton').click()`);
   await sleep(250);

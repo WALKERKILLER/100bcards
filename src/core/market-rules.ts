@@ -7,6 +7,9 @@ export const BASE_CD = 5 * 60 * 1000;
 export const MARKET_FREE = 'goldFamous:1';
 export const MARKET_GROUP_FREE = 'group:1';
 export const MARKET_MEME_FREE = 'meme:1';
+export const MARKET_HOK_FREE = 'hok:1';
+export const MARKET_HOK_FIRST_N = 5;
+export const MARKET_HOK_MILESTONE_N = 3;
 
 export const SHELF_WEIGHTS: ReadonlyArray<readonly [number, ShelfCategory]> = [
   [30, 'normal'],
@@ -58,6 +61,13 @@ export function readMemeClaimLevel(m: Partial<MarketState> | null | undefined): 
     : 0;
 }
 
+export function readHokClaimLevel(m: Partial<MarketState> | null | undefined): number {
+  if (!m) return 0;
+  return typeof m.hokClaimLevel === 'number' && Number.isSafeInteger(m.hokClaimLevel) && m.hokClaimLevel >= 0
+    ? m.hokClaimLevel
+    : 0;
+}
+
 export function milestoneNeed(last: number): number {
   if (last < 10) return 10;
   if (last < 100) return Math.min(100, 20 * (Math.floor(last / 20) + 1));
@@ -76,6 +86,12 @@ export function groupNeed(m: Partial<MarketState>): number {
 
 export function memeNeed(m: Partial<MarketState>): number {
   return milestoneNeed(m.memeClaimLevel ?? 0);
+}
+
+/** First claim unlocks immediately at Lv.1 (5 starter packs); subsequent claims follow standard milestones. */
+export function hokNeed(m: Partial<MarketState>): number {
+  const last = m.hokClaimLevel ?? 0;
+  return last === 0 ? 1 : milestoneNeed(last);
 }
 
 export function baseLeft(m: Partial<MarketState>, now: number = Date.now()): number {

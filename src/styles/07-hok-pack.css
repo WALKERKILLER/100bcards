@@ -1,0 +1,973 @@
+/* ---------- Honor of Kings Pack: Home Dock, Card Tag Fit, Multi Upgrade Badge, & Exchange Drawer ---------- */
+
+/* Zero-truncation tag pills for HOK hero specialty + skin tags on standard 1:2 cards */
+.card.hok-card .tag-row.hok-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5cqi;
+  margin-top: calc(1.6cqi * var(--card-font-scale, 1));
+}
+
+.card.hok-card .tag-row.hok-tag-row .ability-tag {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: max-content;
+  max-width: 100%;
+  padding: 1.15cqi 2.1cqi;
+  font-size: clamp(10px, 3.7cqi, 12.5px);
+  justify-content: center;
+  gap: 1.2cqi;
+}
+
+.card.hok-card .tag-row.hok-tag-row .ability-tag span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.card.hok-card .portrait canvas,
+.binder-card .thumb canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Home stage dock capsule — shown ONLY when Honor of Kings pack is selected */
+.hok-dock {
+  margin: 10px auto 0;
+  max-width: min(100%, 420px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.2px solid #c9922c66;
+  background: linear-gradient(180deg, #fffaf0 0%, #f6ebd1 100%);
+  color: #4a310a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #d6be8e, 0 8px 18px -10px #5e3d0a55, inset 0 1px 0 #fff;
+  transition: transform 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+
+.hok-dock[hidden] {
+  display: none !important;
+}
+
+.hok-dock:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 #d6be8e, 0 12px 22px -10px #5e3d0a66, inset 0 1px 0 #fff;
+}
+
+.hok-dock.has-crystal {
+  border-color: #b44ce888;
+  background: linear-gradient(135deg, #fff5fd 0%, #f6e8ff 52%, #fff6dd 100%);
+  color: #5b1d8c;
+  box-shadow: 0 3px 0 #c596e8, 0 10px 22px -10px #8e32cc66, inset 0 1px 0 #fff;
+}
+
+.hok-dock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d8901c;
+  box-shadow: 0 0 0 3px #f0ca6a44;
+  flex: none;
+}
+
+.hok-dock.has-crystal .hok-dock-dot {
+  background: #d838a8;
+  box-shadow: 0 0 0 3px #e868d844;
+}
+
+.hok-dock-cta {
+  color: #8a5608;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hok-dock.has-crystal .hok-dock-cta {
+  color: #7c20b8;
+}
+
+/* Market free banner accent for Honor of Kings Pack */
+.offer.free.hok-free .group-ltd-tag {
+  background: linear-gradient(135deg, #3254c8, #b88218);
+  color: #fff9e6;
+}
+
+/* Multi-pull result chips & upgrade badge */
+.multi-chip.hok-upgrade-chip {
+  background: linear-gradient(135deg, #ff6a28, #e11d74);
+  color: #fff;
+  border-color: transparent;
+}
+
+.multi-chip.hok-shard-chip {
+  background: #fff4d8;
+  color: #7a4b06;
+  border-color: #d8a23866;
+}
+
+.multi-chip.hok-crystal-chip {
+  background: linear-gradient(135deg, #8b34cc, #2f9bff);
+  color: #fff;
+  border-color: transparent;
+  cursor: pointer;
+}
+
+.mcard-upgrade {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  z-index: 3;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: linear-gradient(135deg, #ff6a28, #e11d74);
+  box-shadow: 0 2px 6px #00000055;
+}
+
+/* Result notice warm-upgrade tone */
+.result-notice.hok-upgrade {
+  border-color: #e11d7455;
+  background: linear-gradient(135deg, #fff2f8, #fff8e4);
+  color: #8f1448;
+}
+
+.result-notice.hok-upgrade .rn-dot {
+  background: #e11d74;
+}
+
+/* ---------- Honor of Kings Trophy Filter & Row Accent ---------- */
+.trophy-tabs {
+  margin: 10px 0 14px;
+}
+
+.t-hok-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  color: #ffe8a3;
+  background: linear-gradient(135deg, #213478, #142152);
+  box-shadow: inset 0 0 0 1px #e8c36c88;
+  flex: none;
+}
+
+.trophy-row.hok-trophy {
+  background: linear-gradient(180deg, #fffdf8 0%, #f5efe1 100%);
+  box-shadow: inset 0 0 0 1px #d9c598, 0 10px 18px -16px #2319428c;
+}
+
+/* ---------- Native Dialog: 王者夺宝 · 珍宝阁 (Luxury Archival Vault) ---------- */
+dialog.hok-dialog {
+  width: min(calc(100% - 18px), 640px);
+  max-height: min(88vh, 760px);
+  padding: 0;
+  border-radius: 22px;
+  border: 1.2px solid #c9a25299;
+  color: var(--ink);
+  background: linear-gradient(180deg, #fbf7ee 0%, #f1e7d3 100%);
+  box-shadow: 0 32px 72px #070614cc, inset 0 1px 0 #ffffffcc;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.hok-dialog:not([open]) {
+  display: none;
+}
+
+dialog.hok-dialog::backdrop {
+  background: #090716cc;
+}
+
+/* Obsidian-Sapphire & Forged-Gold Ceremonial Vault Header */
+.hok-vault-hero {
+  position: relative;
+  flex: none;
+  padding: 16px 18px 14px;
+  color: #f6edd6;
+  background:
+    radial-gradient(95% 120% at 12% 0%, #f4c8602e 0%, transparent 55%),
+    radial-gradient(80% 100% at 92% 95%, #5b78ff38 0%, transparent 60%),
+    linear-gradient(150deg, #1b285a 0%, #10193c 52%, #0a0f26 100%);
+  border-bottom: 1.5px solid #d9b15f77;
+  box-shadow: 0 10px 26px -14px #060918cc;
+  overflow: hidden;
+}
+
+.hok-vault-frame {
+  position: absolute;
+  inset: 6px;
+  border-radius: 15px;
+  border: 1px solid #f3cf7a2b;
+  pointer-events: none;
+}
+
+.hok-vault-frame::before,
+.hok-vault-frame::after {
+  content: '✦';
+  position: absolute;
+  font-size: 9px;
+  line-height: 1;
+  color: #f3cf7a75;
+}
+
+.hok-vault-frame::before {
+  top: 5px;
+  right: 9px;
+}
+
+.hok-vault-frame::after {
+  bottom: 5px;
+  left: 9px;
+  font-size: 7.5px;
+  opacity: 0.65;
+}
+
+.hok-dialog-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.hok-vault-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.hok-vault-emblem-ring {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 35%, #2b3f8a, #101734 80%);
+  box-shadow: inset 0 0 0 1.2px #f2cc74aa, 0 6px 14px -6px #000000cc;
+}
+
+.hok-vault-emblem {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 5px #00000088);
+}
+
+.hok-dialog-title-wrap {
+  min-width: 0;
+}
+
+.hok-dialog-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.hok-dialog-title-wrap h2 {
+  margin: 0;
+  font-size: 17.5px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  background: linear-gradient(100deg, #fff6d9 0%, #f5d178 52%, #e0a73c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hok-dialog-title-wrap h2:focus {
+  outline: none;
+}
+
+.hok-vault-collection {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f4e7c3;
+  background: #080d2099;
+  box-shadow: inset 0 0 0 1px #f3cf7a5c;
+  white-space: nowrap;
+}
+
+.hok-vault-collection b {
+  color: #ffe399;
+  font-weight: 850;
+}
+
+.hok-dialog-sub {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: #c8d2f0c4;
+  line-height: 1.35;
+}
+
+.hok-dialog-close {
+  appearance: none;
+  border: 1px solid #f3cf7a52;
+  background: #ffffff14;
+  color: #f8ecd0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+  display: grid;
+  place-items: center;
+  transition: background 0.16s, transform 0.12s;
+}
+
+.hok-dialog-close:hover {
+  background: #ffffff26;
+}
+
+.hok-dialog-close:active {
+  transform: scale(0.94);
+}
+
+/* Jewel Currency Strip */
+.hok-currency-strip {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.hok-cur-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 11px;
+  border-radius: 13px;
+  background: linear-gradient(160deg, #1b2756cc 0%, #0d1430dd 100%);
+  box-shadow: inset 0 0 0 1px #f3cf7a48, inset 0 1px 0 #ffffff1a, 0 8px 16px -12px #000000cc;
+  min-width: 0;
+}
+
+.hok-cur-pill.crystal {
+  background: linear-gradient(160deg, #272262cc 0%, #121238dd 100%);
+  box-shadow: inset 0 0 0 1px #a68aff55, inset 0 1px 0 #ffffff1f, 0 8px 16px -12px #000000cc;
+}
+
+.hok-cur-pill.crystal.ready {
+  background: linear-gradient(145deg, #4b2482ee 0%, #24195aee 55%, #16143dee 100%);
+  box-shadow: inset 0 0 0 1.2px #f4c6ffaa, 0 0 22px -8px #cf6bffcc;
+}
+
+.hok-cur-ico {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #070b1a88;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+}
+
+.hok-cur-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.hok-cur-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hok-cur-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd4f2bb;
+  line-height: 1.2;
+}
+
+.hok-cur-val {
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1.2;
+  color: #fff6dc;
+  font-variant-numeric: tabular-nums;
+}
+
+.hok-cur-pill.crystal.ready .hok-cur-val {
+  color: #ffd6ff;
+  text-shadow: 0 0 10px #e87aff99;
+}
+
+.hok-cur-hint {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f3d78bcc;
+  text-align: right;
+  line-height: 1.25;
+}
+
+.hok-cur-pill.crystal .hok-cur-hint {
+  color: #d6c2ffcc;
+}
+
+/* Recessed Archival Segmented Tabs */
+.hok-dialog-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 16px 10px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #e5dac4;
+  box-shadow: inset 0 2px 4px #3a2a1a1f, inset 0 0 0 1px #d4c3a3;
+}
+
+.hok-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #6a5d4e;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 750;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+}
+
+.hok-tab[aria-selected='true'] {
+  background: linear-gradient(180deg, #ffffff 0%, #fbf6ea 100%);
+  color: #241b2c;
+  box-shadow: 0 3px 8px -3px #3a2a1a3d, inset 0 0 0 1px #e2cfa8;
+}
+
+.hok-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: #221b2512;
+  color: #5b4d3e;
+}
+
+.hok-tab[aria-selected='true'] .hok-tab-pill {
+  background: #221b25;
+  color: #fff6dc;
+}
+
+.hok-tab-pill.ready {
+  background: linear-gradient(135deg, #8b34cc, #e03298) !important;
+  color: #fff !important;
+  box-shadow: 0 2px 8px #b038c466;
+}
+
+/* Scrollable Vault Body */
+.hok-dialog-body {
+  overflow-y: auto;
+  padding: 2px 16px 18px;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+/* Ceremonial Luck Meter Card */
+.hok-luck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f6eedc 100%);
+  border: 1px solid #dccaa6;
+  box-shadow: inset 0 1px 0 #fff, 0 8px 18px -15px #3a2a1a66;
+  margin-bottom: 12px;
+}
+
+.hok-luck-card.ready {
+  border-color: #b45be899;
+  background: linear-gradient(135deg, #fff7fe 0%, #f5eaff 55%, #fff7e2 100%);
+  box-shadow: inset 0 1px 0 #fff, 0 10px 22px -14px #8b34cc66;
+}
+
+.hok-luck-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hok-luck-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4f4135;
+  line-height: 1.4;
+}
+
+.hok-luck-title b {
+  color: #8f530a;
+  font-weight: 850;
+}
+
+.hok-luck-card.ready .hok-luck-title {
+  color: #5e1d8d;
+}
+
+.hok-luck-frac {
+  font-size: 12px;
+  font-weight: 750;
+  color: #7c6f60;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hok-luck-frac b {
+  font-size: 15px;
+  color: #2b1d0d;
+}
+
+.hok-luck-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hok-luck-bar {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: #dfd4be;
+  box-shadow: inset 0 1.5px 3px #3a2a1a2b;
+  overflow: hidden;
+}
+
+.hok-luck-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e5a328 0%, #f06292 55%, #8448e8 100%);
+  box-shadow: inset 0 1px 0 #ffffff80;
+  transition: width 0.35s var(--ease);
+}
+
+.hok-luck-tick {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1.5px;
+  background: #ffffff8c;
+  pointer-events: none;
+}
+
+.hok-luck-cap {
+  flex: none;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: #6b5322;
+  background: linear-gradient(180deg, #fff5d6, #ebd08c);
+  box-shadow: inset 0 0 0 1px #c9973877;
+}
+
+.hok-luck-cap.lit {
+  color: #fff;
+  background: linear-gradient(135deg, #8b34cc, #e03298);
+  box-shadow: 0 2px 10px #a638cc77;
+}
+
+/* UR Sub-Filter Pills */
+.hok-ur-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 11px;
+}
+
+.hok-ur-chip {
+  appearance: none;
+  border: 1px solid #d5c4a1;
+  background: #fffdf8;
+  color: #5b4d3e;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 750;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.16s, color 0.16s, border-color 0.16s, transform 0.12s;
+}
+
+.hok-ur-chip:hover {
+  border-color: #b78d3e;
+}
+
+.hok-ur-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: linear-gradient(135deg, #251d3d, #3b2a68);
+  color: #ffe9a8;
+  box-shadow: 0 3px 10px -4px #1c1338aa;
+}
+
+/* Collector-Grade Foil Exchange Cards (reuses .rarity-frame --slab / --stock) */
+.hok-exchange-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.hok-exchange-item.rarity-frame {
+  --mx: 50%;
+  padding: 3px;
+  border-radius: 15px;
+  background: var(--slab);
+  contain: layout style paint;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--stock2) 55%, #ffffff44),
+    0 10px 20px -15px #22160a88;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+.hok-exchange-grid > .hok-exchange-item:nth-child(n + 7) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 192px;
+}
+
+.hok-exchange-item.rarity-frame:not(.owned):hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--stock2) 65%, #ffffff66),
+    0 14px 24px -14px #22160a99;
+}
+
+.hok-exchange-item.rarity-frame.UR {
+  background-size: 160% 100%;
+}
+
+.hok-exchange-item .rarity.UR {
+  animation: none;
+}
+
+.hok-exchange-item.owned {
+  opacity: 0.68;
+  filter: saturate(0.75);
+}
+
+.hok-ex-plate {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffdf9 0%, #f7f0e2 100%);
+  box-shadow: inset 0 1px 0 #fff;
+}
+
+.hok-exchange-item.UR .hok-ex-plate {
+  background: linear-gradient(180deg, #fffdff 0%, #f6eefc 100%);
+}
+
+.hok-ex-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 84 / 44;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #141428;
+  box-shadow: inset 0 0 0 1px #00000033, 0 2px 6px -2px #00000044;
+}
+
+.hok-ex-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.hok-ex-lane,
+.hok-ex-tag,
+.hok-ex-stamp {
+  position: absolute;
+  z-index: 2;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.hok-ex-lane {
+  left: 5px;
+  bottom: 5px;
+  color: #f6eed8;
+  background: #0e1328c8;
+  box-shadow: inset 0 0 0 1px #f3cf7a55;
+}
+
+.hok-ex-tag {
+  right: 5px;
+  top: 5px;
+  color: #fff6db;
+  background: linear-gradient(135deg, #6f2cb8d8, #c83088d8);
+  box-shadow: inset 0 0 0 1px #ffffff44;
+}
+
+.hok-ex-stamp {
+  right: 5px;
+  top: 5px;
+  color: #e8ffef;
+  background: #1c6b3fe0;
+  box-shadow: inset 0 0 0 1px #9df2b877;
+}
+
+.hok-ex-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hok-ex-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 850;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.hok-ex-title strong {
+  font-weight: 850;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hok-ex-title .rarity {
+  flex: none;
+  font-size: 10px;
+  padding: 0.25em 0.65em;
+  border-radius: 999px;
+}
+
+.hok-ex-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #6a5e54;
+  line-height: 1.3;
+}
+
+.hok-ex-serial {
+  font: 700 9.5px/1.2 ui-monospace, Menlo, Consolas, monospace;
+  color: #968775;
+  letter-spacing: 0.02em;
+}
+
+/* Tactile 3D Beveled Action Buttons */
+.hok-ex-btn {
+  margin-top: auto;
+  width: 100%;
+  appearance: none;
+  border: 1.2px solid #c9922c;
+  background: linear-gradient(180deg, #fff5d4 0%, #f1c456 100%);
+  color: #3d2405;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 2.5px 0 #b87e1b, inset 0 1px 0 #fffc;
+  transition: transform 0.12s var(--ease), box-shadow 0.12s var(--ease), filter 0.15s;
+}
+
+.hok-ex-btn:not(:disabled):hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow: 0 3.5px 0 #b87e1b, 0 8px 14px -8px #965c0a88, inset 0 1px 0 #fffc;
+}
+
+.hok-ex-btn:not(:disabled):active {
+  transform: translateY(1.5px);
+  box-shadow: 0 1px 0 #b87e1b, inset 0 1px 0 #fff8;
+}
+
+.hok-ex-btn:disabled {
+  border-color: #d8ccb6;
+  background: #ede6d7;
+  color: #7c7062;
+  box-shadow: inset 0 1px 2px #3a2a1a12;
+  cursor: default;
+}
+
+.hok-ex-btn.is-owned:disabled {
+  border-color: #93c8a5;
+  background: #eaf7ee;
+  color: #21683d;
+  box-shadow: none;
+}
+
+.hok-ex-btn.ur-btn:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+  border-color: #7c2ec4;
+  background: linear-gradient(135deg, #7c2ec4 0%, #c82f96 58%, #e2862e 100%);
+  color: #fff;
+  box-shadow: 0 2.5px 0 #531a85, 0 8px 18px -8px #8e28c4aa, inset 0 1px 0 #ffffff66;
+}
+
+.hok-shop-rules {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #ece2ce88;
+  border: 1px dashed #cdb88f;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #62564a;
+}
+
+.hok-shop-rules b {
+  font-size: 11.5px;
+  color: #4a3719;
+  letter-spacing: 0.04em;
+}
+
+.hok-empty-state {
+  padding: 24px 16px;
+  border-radius: 14px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #6d5f4f;
+  background: #fffdf8;
+  border: 1px solid #dfd0b2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hok-exchange-item.rarity-frame.UR,
+  .hok-ex-btn.ur-btn:not(:disabled)::after {
+    animation: none;
+  }
+}
+
+@media (max-width: 480px) {
+  dialog.hok-dialog {
+    width: min(calc(100% - 14px), 640px);
+    max-height: min(90vh, 760px);
+    border-radius: 18px;
+  }
+  .hok-vault-hero {
+    padding: 13px 13px 12px;
+  }
+  .hok-vault-emblem-ring {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+  .hok-vault-emblem {
+    width: 26px;
+    height: 26px;
+  }
+  .hok-dialog-title-wrap h2 {
+    font-size: 15.5px;
+  }
+  .hok-currency-strip {
+    gap: 7px;
+  }
+  .hok-cur-pill {
+    padding: 7px 8px;
+    gap: 7px;
+  }
+  .hok-cur-val {
+    font-size: 14.5px;
+  }
+  .hok-cur-hint {
+    display: none;
+  }
+  .hok-dialog-tabs {
+    margin: 10px 11px 8px;
+  }
+  .hok-tab {
+    font-size: 12px;
+    padding: 7px 6px;
+    gap: 4px;
+  }
+  .hok-dialog-body {
+    padding: 2px 11px 14px;
+  }
+  .hok-exchange-grid {
+    gap: 8px;
+  }
+  .hok-ex-plate {
+    padding: 6px;
+    gap: 6px;
+  }
+  .hok-ex-title {
+    font-size: 12px;
+  }
+  .hok-ex-sub {
+    font-size: 10.5px;
+  }
+  .hok-ex-btn {
+    font-size: 11.5px;
+    padding: 6px 6px;
+  }
+}
