@@ -28,6 +28,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── types.ts                  # Shared domain types
 │   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme/hok milestones
 │   │   ├── hok-pack.ts               # Honor of Kings pack draws, quality leap, shards/shop, crystals & 12 trophy evaluators
+│   │   ├── binder-categories.ts      # Two-level binder taxonomy (Humans, Friends, Memes, HoK) & O(1) key classifiers
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve
 │   │   ├── admin-auth.ts             # Standalone local roster preview gate

@@ -45,6 +45,10 @@ import {
   fuzzySubseqScore, scoreFieldToken, matchBinderEntry,
 } from '../core/binder-search';
 import {
+  BINDER_CATEGORIES, BINDER_SUB_CATEGORIES, binderSearchPlaceholder,
+  countBinderCategories, countBinderSubCategories, matchBinderCategory,
+} from '../core/binder-categories';
+import {
   coldStreakWeights, coldStreakInfo, pickWeightedKind,
 } from '../core/luck-momentum';
 import {
@@ -112,7 +116,7 @@ const HISTORICAL_CATEGORIES=['科学家','哲学家','国家或政府首脑','�
 // Only people whose whole life is known: the living are left out.
 const CHIANG_ID=88202537867;
 const BUFFETT_ID=100_000_000_001;
-const supportedPersonId=id=>isGroupId(id)||isHokId(id)||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
+const supportedPersonId=id=>isGroupId(id)||(isHokId(id)&&!!getHokPersonById(id))||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
 // Source: "1000亿分之一 · 中文网络迷因扩展版" — https://github.com/SHxiaoleya/100bcards-meme (commit f5002d0c)
 // Derived: curated Internet Meme Pack rarity mapping and inclusion alongside living/deceased historical rows.
 const MEME_SCORE=new Map(MEME_SPEC.map(([raw,score])=>[unmaskHistoricalId(raw),score]));
@@ -128,6 +132,8 @@ const HISTORICAL_OCCUPATION_CODES=HISTORICAL_OCCUPATION_CODES_ALL.filter((_,i)=>
 const HISTORICAL_FAME_ORDER=HISTORICAL_FAME_ORDER_ALL.filter(id=>HISTORICAL_ROWS.some(row=>row[0]===id));
 HISTORICAL_FAME_ORDER.push(CHIANG_ID);
 const historicalById=new Map(HISTORICAL_ROWS.map(row=>[row[0],row]));
+const FAMOUS_ONLY_IDS=new Set([...historicalById.keys()].filter(id=>!MEME_IDS.has(id)));
+FAMOUS_ONLY_IDS.add(BUFFETT_ID);
 const retiredHistoricalIds=new Set(RETIRED_HISTORICAL_IDS);
 const DRAW_WEIGHT=TOTAL+HISTORICAL_BONUS*HISTORICAL_ROWS.length;
 function idForTicket(ticket){
@@ -7454,9 +7460,19 @@ function cardGrade({tier,score},key=''){
 const serial=p=>p?.isHok?`<span class="serial">${safe(p.hokSerial)}</span>`:`<span class="serial">NO. ${String(p.id).padStart(11,'0')}</span>`;
 const views={home:byId('homeView'),result:byId('resultView'),binder:byId('binderView'),market:byId('marketView'),trophy:byId('trophyView'),multi:byId('multiView'),group:byId('groupView')};
 const stage=byId('stage'),pouch=byId('pouch'),card=byId('personCard'),cardStage=byId('cardStage'),dialog=byId('dialog'),packWrap=byId('packWrap');
-let screen='home',viewed=null,resultSource='home',binderReturn=null,opening=false,binderFilter=false,binderTier=null,binderPage=0,returnFocus=null;
+let screen='home',viewed=null,resultSource='home',binderReturn=null,opening=false,binderFilter=false,binderCategory='all',binderSubCategory='all',binderTier=null,binderPage=0,returnFocus=null;
 const BINDER_PAGE=20;
-const tierFilter=byId('tierFilter'),tierOfKey=new Map();
+const tierFilter=byId('tierFilter'),binderCatFilter=byId('binderCatFilter'),binderSubFilter=byId('binderSubFilter'),tierOfKey=new Map();
+const binderCategoryCtx=()=>({
+  memeIds:MEME_IDS,
+  famousIds:FAMOUS_ONLY_IDS,
+  getMemeCode:id=>historicalById.get(id)?.[14],
+  getGroupMeta:id=>{
+    const p=getGroupPersonById(id);
+    if(!p)return null;
+    return {mbti:p.mbti||'',birthday:p.birthday||p.zodiac||''};
+  },
+});
 tierFilter.innerHTML=RARITIES.map((rarity,tier)=>`<button type="button" class="rarity ${rarity.key}" data-tier="${tier}" aria-pressed="false">${rarity.key}</button>`).join('');
 function keyTier(key){
   if(!tierOfKey.has(key)){
@@ -8562,10 +8578,46 @@ function updateBinderSearchUI(matchedCount,poolCount,hasQuery){
 function updateBinderCount(){
   byId('binderCount').textContent=`已收录 ${number(save.keys.length)} 张卡 · ${number(save.favorites.length)} 张已收藏`;
 }
+function renderBinderCategoryBars(favKeys,catKeys,ctx){
+  const isEn=LANG==='en';
+  if(binderCatFilter){
+    const catCounts=countBinderCategories(favKeys,ctx);
+    binderCatFilter.innerHTML=BINDER_CATEGORIES.map(cat=>{
+      const active=binderCategory===cat.id,cnt=catCounts[cat.id]??0;
+      const label=isEn?cat.enLabel:cat.label;
+      return `<button type="button" role="tab" class="binder-cat-pill cat-${cat.accent}${cnt===0&&cat.id!=='all'?' is-empty':''}" data-binder-cat="${cat.id}" aria-selected="${active}" aria-pressed="${active}"><span>${safe(label)}</span><i class="binder-pill-cnt">${number(cnt)}</i></button>`;
+    }).join('');
+  }
+  if(binderSubFilter){
+    if(binderCategory==='all'){
+      binderSubFilter.hidden=true;
+      binderSubFilter.innerHTML='';
+    }else{
+      const defs=BINDER_SUB_CATEGORIES[binderCategory]||[];
+      const subCounts=countBinderSubCategories(catKeys,binderCategory,ctx);
+      binderSubFilter.hidden=false;
+      binderSubFilter.dataset.cat=binderCategory;
+      binderSubFilter.innerHTML=defs.map(sub=>{
+        const active=binderSubCategory===sub.id,cnt=subCounts[sub.id]??0;
+        const label=isEn?sub.enLabel:sub.label;
+        const sep=sub.dividerBefore?'<span class="binder-sub-sep" aria-hidden="true"></span>':'';
+        return `${sep}<button type="button" class="binder-sub-pill${cnt===0&&sub.id!=='all'?' is-empty':''}" data-binder-sub="${sub.id}" aria-pressed="${active}"><span>${safe(label)}</span><i class="binder-pill-cnt">${number(cnt)}</i></button>`;
+      }).join('');
+    }
+  }
+  const searchInput=byId('binderSearch');
+  if(searchInput)searchInput.placeholder=binderSearchPlaceholder(binderCategory,isEn);
+}
 function renderBinder(force=false){
   const list=byId('binderList');
   const favored=new Set(save.favorites);
-  let baseKeys=binderFilter?save.keys.filter(key=>favored.has(key)):save.keys;
+  const favKeys=binderFilter?save.keys.filter(key=>favored.has(key)):save.keys;
+  const catCtx=binderCategoryCtx();
+  const catKeys=binderCategory==='all'?favKeys:favKeys.filter(key=>matchBinderCategory(key,binderCategory,'all',catCtx));
+  renderBinderCategoryBars(favKeys,catKeys,catCtx);
+  let baseKeys=binderCategory==='all'||binderSubCategory==='all'
+    ?catKeys
+    :catKeys.filter(key=>matchBinderCategory(key,binderCategory,binderSubCategory,catCtx));
   tierFilter.classList.toggle('active',binderTier!==null);
   tierFilter.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.tier)===binderTier)));
   byId('allTab').setAttribute('aria-pressed',String(!binderFilter));
@@ -8634,9 +8686,11 @@ function renderBinder(force=false){
   pager.innerHTML=`<button type="button" data-page="-1" aria-label="上一页" ${binderPage?'':'disabled'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span><b>${binderPage+1}</b> / ${pages}</span><button type="button" data-page="1" aria-label="下一页" ${binderPage<pages-1?'':'disabled'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
   if(orderedKeys.length===0){
     binderLastSig='';
+    const filteredOut=binderFilter||binderCategory!=='all'||binderSubCategory!=='all'||binderTier!==null;
     if(hasQuery){
-      const filteredOut=binderFilter||binderTier!==null;
       list.innerHTML=`<div class="empty empty-search"><p>没有找到匹配的卡片</p><button type="button" class="empty-reset" data-binder-reset="${filteredOut?'all':'query'}">${filteredOut?'重置筛选':'清空检索'}</button></div>`;
+    }else if(binderCategory!=='all'||binderSubCategory!=='all'||binderTier!==null){
+      list.innerHTML=`<div class="empty empty-search"><p>当前分类下暂无卡片</p><button type="button" class="empty-reset" data-binder-reset="all">重置筛选</button></div>`;
     }else{
       list.innerHTML=`<p class="empty">${binderFilter?'暂无收藏':'暂无卡片'}</p>`;
     }
@@ -8650,7 +8704,7 @@ function renderBinder(force=false){
     const end=orderedKeys.length-binderPage*BINDER_PAGE;
     pageKeys=orderedKeys.slice(Math.max(0,end-BINDER_PAGE),end).reverse();
   }
-  const renderSig=`${LANG}|${binderFilter?1:0}|${binderTier??''}|${binderPage}|${tokens.join(' ')}|${pageKeys.map(k=>k+(favored.has(k)?'*':'')).join(',')}`;
+  const renderSig=`${LANG}|${binderFilter?1:0}|${binderCategory}|${binderSubCategory}|${binderTier??''}|${binderPage}|${tokens.join(' ')}|${pageKeys.map(k=>k+(favored.has(k)?'*':'')).join(',')}`;
   if(!force&&renderSig===binderLastSig)return;
   binderLastSig=renderSig;
   const people=pageKeys.map(loadCollectedPerson);
@@ -8896,6 +8950,23 @@ byId('allTab').addEventListener('click',()=>{sfx('tick');binderFilter=false;bind
   });
 }
 byId('favoritesTab').addEventListener('click',()=>{sfx('tick');binderFilter=true;binderPage=0;renderBinder();});
+binderCatFilter?.addEventListener('click',event=>{
+  const button=event.target.closest('[data-binder-cat]');
+  if(!button)return;
+  const next=button.dataset.binderCat||'all';
+  if(next===binderCategory&&binderSubCategory==='all')return;
+  sfx('tick');binderCategory=next;binderSubCategory='all';binderPage=0;renderBinder(true);
+  binderCatFilter.querySelector(`[data-binder-cat="${next}"]`)?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
+});
+binderSubFilter?.addEventListener('click',event=>{
+  const button=event.target.closest('[data-binder-sub]');
+  if(!button)return;
+  const next=button.dataset.binderSub||'all';
+  const resolved=next!=='all'&&next===binderSubCategory?'all':next;
+  if(resolved===binderSubCategory)return;
+  sfx('tick');binderSubCategory=resolved;binderPage=0;renderBinder(true);
+  binderSubFilter.querySelector(`[data-binder-sub="${resolved}"]`)?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
+});
 tierFilter.addEventListener('click',event=>{
   const button=event.target.closest('[data-tier]');
   if(!button)return;
@@ -8910,7 +8981,7 @@ byId('binderList').addEventListener('click',event=>{
     const mode=reset.dataset.binderReset;
     binderQuery='';
     const si=byId('binderSearch');if(si)si.value='';
-    if(mode==='all'){binderFilter=false;binderTier=null;}
+    if(mode==='all'){binderFilter=false;binderCategory='all';binderSubCategory='all';binderTier=null;}
     binderPage=0;renderBinder(true);
     return;
   }
@@ -10606,6 +10677,18 @@ function oddsPct(weights,i){
 // the level-up window: where the player was, where they are, and what each rarity's odds became
 let levelFrom=null,levelSoon=null,levelDialogFrom=null,levelDialogTo=null;
 const levelDialog=byId('levelDialog');
+function fitLevelUpNumbers(){
+  const row=byId('levelDialogBody')?.querySelector('.lu-levels');
+  if(!row||levelDialog.hidden)return;
+  row.style.setProperty('--lu-fit','1');
+  const avail=row.clientWidth;
+  if(avail<=0)return;
+  const maxChild=Math.max(row.scrollWidth,...[...row.children].map(el=>el.scrollWidth));
+  if(maxChild>avail){
+    row.style.setProperty('--lu-fit',String(Math.max(0.55,Math.floor((avail/maxChild)*96)/100)));
+  }
+}
+window.addEventListener('resize',fitLevelUpNumbers);
 function levelUpDialog(){
   if(screen!=='home'||opening||grip){blockForLevel(false);return;} // shown the next time the player is home
   const open=!levelDialog.hidden&&levelDialogFrom!==null,from=open?levelDialogFrom:levelFrom,to=levelShown.lv;levelFrom=null;
@@ -10613,13 +10696,15 @@ function levelUpDialog(){
   if(open&&to===levelDialogTo)return; // already showing this
   levelDialogFrom=from;levelDialogTo=to;
   const before=levelWeights(from),after=levelWeights(to);
+  const maxDigits=Math.min(7,Math.max(String(from).length,String(to).length));
   byId('levelDialogBody').innerHTML=`<div class="lu-rays" aria-hidden="true"></div>
     <p class="lu-title">升级</p>
-    <div class="lu-levels"><span class="lu-old">${from}</span><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M2 8h30M26 2l8 6-8 6" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lu-new">${to}</span><i>级</i></div>
+    <div class="lu-levels" data-digits="${maxDigits}"><span class="lu-old-wrap"><span class="lu-old">${from}</span><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M2 8h30M26 2l8 6-8 6" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lu-new-wrap"><span class="lu-new">${to}</span><i>级</i></span></div>
     <div class="lu-rows">${RARITIES.map((r,i)=>{const a=oddsPct(before,i),b=oddsPct(after,i),up=after[i]/after.reduce((x,y)=>x+y,0)>before[i]/before.reduce((x,y)=>x+y,0);
       return `<div class="lu-row${a===b?' same':up?' up':' down'}" style="--i:${i}"><span class="rarity ${r.key}">${r.key}</span><span class="lu-a">${a}</span><svg viewBox="0 0 16 10" aria-hidden="true"><path d="M1 5h11M9 1.500l4 3.500-4 3.500" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="lu-b">${b}</b></div>`;}).join('')}</div>
     <button type="button" class="lu-ok" id="levelDialogOk">太棒了！</button>`;
   if(!open){levelDialog.hidden=false;void levelDialog.offsetWidth;levelDialog.classList.add('in');sfx('levelParty');}
+  fitLevelUpNumbers();
   byId('levelDialogOk').focus({preventScroll:true});
 }
 levelDialog.addEventListener('click',event=>{

@@ -103,6 +103,30 @@ try {
   })()`);
   await sleep(250);
   assert(await cdp.eval(`!document.getElementById('binderSearchStat').hidden`), 'fuzzy binder search updates live result counter');
+  await cdp.eval(`document.getElementById('binderSearchClear').click()`);
+  await sleep(160);
+  const binderCatCheck = await cdp.eval(`(() => {
+    const cats = [...document.querySelectorAll('#binderCatFilter [data-binder-cat]')].map(b => b.dataset.binderCat);
+    const subHiddenInitially = document.getElementById('binderSubFilter')?.hidden;
+    document.querySelector('#binderCatFilter [data-binder-cat="hok"]')?.click();
+    const hokSubs = [...document.querySelectorAll('#binderSubFilter [data-binder-sub]')].map(b => b.dataset.binderSub);
+    document.querySelector('#binderCatFilter [data-binder-cat="meme"]')?.click();
+    const memeSubs = [...document.querySelectorAll('#binderSubFilter [data-binder-sub]')].map(b => b.dataset.binderSub);
+    document.querySelector('#binderCatFilter [data-binder-cat="group"]')?.click();
+    const groupSubs = [...document.querySelectorAll('#binderSubFilter [data-binder-sub]')].map(b => b.dataset.binderSub);
+    document.querySelector('#binderCatFilter [data-binder-cat="all"]')?.click();
+    const subHiddenAfterReset = document.getElementById('binderSubFilter')?.hidden;
+    return { cats, subHiddenInitially, hokSubs, memeSubs, groupSubs, subHiddenAfterReset };
+  })()`);
+  assert(
+    binderCatCheck.cats.join(',') === 'all,classic,group,meme,hok'
+      && binderCatCheck.subHiddenInitially
+      && binderCatCheck.hokSubs.includes('mid') && binderCatCheck.hokSubs.includes('couple')
+      && binderCatCheck.memeSubs.includes('abstract') && binderCatCheck.memeSubs.includes('mentor')
+      && binderCatCheck.groupSubs.includes('nt') && binderCatCheck.groupSubs.includes('fire')
+      && binderCatCheck.subHiddenAfterReset,
+    `binder two-level category filter switches cleanly across classic/group/meme/hok (${JSON.stringify(binderCatCheck.cats)})`,
+  );
 
   // 5. Trophy view & Data dialog
   await cdp.eval(`document.getElementById('trophyButton').click()`);
@@ -393,6 +417,41 @@ try {
   })()`);
   assert(sticky.position === 'sticky' && sticky.bottom >= sticky.vh - 2 && sticky.bottom <= sticky.vh + 2, `mobile 10-pull .multi-actions sticky flush at viewport bottom (${sticky.bottom}/${sticky.vh}px)`);
   assert(sticky.aligned, `mobile 10-pull cards stretch .thumb and .binder-meta flush to full card width (${sticky.count} cards)`);
+
+  // 10b. 5-digit level-up dialog adaptive scaling on 360px mobile screen
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  const beforeLuDoc = await cdp.eval(`performance.timeOrigin`);
+  await cdp.eval(`(() => {
+    const raw = JSON.parse(localStorage.getItem('human-archive-pixel-2') || '{}');
+    raw.level = { lv: 12345, charge: 9, tints: [0,0,0,0,0,0,0,0,0] };
+    raw.packs = { ...(raw.packs || {}), 'base:1': 3 };
+    raw.currentPack = 'base:1';
+    raw.skipAnim = true;
+    localStorage.setItem('human-archive-pixel-2', JSON.stringify(raw));
+  })()`);
+  await cdp.send('Page.reload');
+  await cdp.waitFor(`performance.timeOrigin !== ${beforeLuDoc} && document.querySelector('#pack3d')?.width > 0 && !document.getElementById('drawSingle').disabled`, 90000);
+  await cdp.eval(`document.getElementById('drawSingle').click()`);
+  await cdp.waitFor(`!document.getElementById('resultView').hidden`, 8000);
+  await cdp.eval(`document.getElementById('resultBack').click()`);
+  await cdp.waitFor(`!document.getElementById('levelDialog').hidden && !!document.querySelector('#levelDialogBody .lu-levels')`, 10000);
+  const luCheck = await cdp.eval(`(() => {
+    const panel = document.getElementById('levelDialogBody');
+    const levels = panel.querySelector('.lu-levels');
+    const pr = panel.getBoundingClientRect();
+    const or = panel.querySelector('.lu-old').getBoundingClientRect();
+    const nr = panel.querySelector('.lu-new').getBoundingClientRect();
+    return {
+      digits: levels.dataset.digits,
+      overflow: levels.scrollWidth > levels.clientWidth + 1,
+      oldClipped: or.left < pr.left + 4,
+      newClipped: nr.right > pr.right - 4,
+    };
+  })()`);
+  assert(
+    luCheck.digits === '5' && !luCheck.overflow && !luCheck.oldClipped && !luCheck.newClipped,
+    `5-digit level-up dialog fits cleanly at 360px without truncation (${JSON.stringify(luCheck)})`,
+  );
 
   // 11. Zero runtime/network errors
   assert(cdp.errors.length === 0, `zero console/runtime errors (${cdp.errors.length})`);

@@ -315,6 +315,10 @@ export function GameShell() {
                 </svg>
               </button>
             </div>
+            <div className="binder-filter-dock" id="binderFilterDock">
+              <div className="binder-cat-rail" id="binderCatFilter" role="tablist" aria-label="图鉴一级分类" />
+              <div className="binder-sub-rail" id="binderSubFilter" role="group" aria-label="图鉴二级分类" hidden />
+            </div>
             <div className="tier-filter" id="tierFilter" />
             <div id="binderList" className="binder-list" />
             <nav className="pager" id="binderPager" hidden aria-label="翻页" />
