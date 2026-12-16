@@ -20,7 +20,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   ├── main.tsx                      # React 19 root mount + modular CSS entry imports
 │   ├── App.tsx                       # Root shell wiring Zustand store & imperative game engine lifecycle
 │   ├── assets/                       # Externalized Archive WOFF fonts & Honor of Kings pack crest assets
-│   ├── styles/                       # Domain CSS (01..07), including 06-cloud.css & 07-hok-pack.css
+│   ├── styles/                       # Domain CSS (01..08), including 06-cloud.css, 07-hok-pack.css & 08-christmas-theme.css
 │   ├── components/                   # React shell, ceremonies, and AccountPanel
 │   ├── stores/                       # Zustand engine/shell snapshots
 │   ├── sync/                         # Cloud controller, account-local persistence, and protocol tests
@@ -28,6 +28,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── types.ts                  # Shared domain types
 │   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme/hok milestones
 │   │   ├── hok-pack.ts               # Honor of Kings pack draws, quality leap, shards/shop, crystals & 12 trophy evaluators
+│   │   ├── seasonal-theme.ts         # Christmas Day (Dec 25) seasonal easter egg resolver & postcard greetings
 │   │   ├── binder-categories.ts      # Two-level binder taxonomy (Humans, Friends, Memes, HoK) & O(1) key classifiers
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve

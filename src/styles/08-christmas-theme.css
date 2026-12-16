@@ -1,0 +1,489 @@
+/* ---------- Seasonal Easter Egg: Archival Winter Christmas (Dec 25 auto / ?xmas=1 preview) ---------- */
+
+/* Cozy winter hearth parchment atmosphere — preserves crisp readability & native card material */
+html.xmas-theme body {
+  background:
+    var(--desk-tex, none),
+    radial-gradient(125% 65% at 50% -8%, #e4effa 0%, #f5f2ea 42%, #e7dfd2 100%);
+  background-attachment: fixed;
+}
+
+html.xmas-theme body::before {
+  background:
+    linear-gradient(#1f44340e 1px, transparent 1px) 0 0 / 100% 36px,
+    linear-gradient(90deg, #1f44340e 1px, transparent 1px) 0 0 / 36px 100%;
+}
+
+/* Warm holiday crimson-to-forged-gold metallic title shimmer */
+html.xmas-theme h1 .number {
+  background: linear-gradient(102deg, #9e2a2b 0%, #c98628 38%, #e8bc5c 60%, #8f2326 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Subtle spruce-velvet & champagne-gold trim on the shared navigation dock */
+html.xmas-theme .shared-dock .home-entries {
+  background: linear-gradient(180deg, #1d392f 0%, #11241e 100%);
+  box-shadow:
+    inset 0 0 0 1px #e4bf6f55,
+    inset 0 1px 0 #ffffff24,
+    0 16px 28px -18px #0a1b14cc;
+}
+
+html.xmas-theme .shared-dock .entry.selected {
+  color: #fff3cf;
+  background: linear-gradient(180deg, #2b5445 0%, #183229 100%);
+  box-shadow:
+    inset 0 2px 6px #091712aa,
+    inset 0 0 0 1.4px #ebd089c4,
+    inset 0 -2px 0 #b88c3870;
+}
+
+html.xmas-theme .draw-badge {
+  background: linear-gradient(135deg, #a62b2d 0%, #7d1d21 100%);
+  color: #fff3cf;
+  box-shadow: inset 0 0 0 1px #f3cf7a80, 0 3px 8px -3px #6b151888;
+}
+
+html.xmas-theme .shared-dock .gift-button {
+  color: #8f2728;
+  box-shadow: inset 0 0 0 1px #b5333544;
+  background: #fff6f2b8;
+}
+
+/* Snowfall canvas */
+.xmas-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Top botanical pine-bough & fairy-light garland (framed at outer edges so topbar stays 100% clear) */
+.xmas-garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: clamp(56px, 8.2vw, 96px);
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.xmas-garland-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 4px 8px #1a2a2224);
+}
+
+.xmas-bulb-halo {
+  animation: xmas-bulb-breathe 3.4s calc(var(--bi, 0) * 0.42s) ease-in-out infinite;
+}
+
+@keyframes xmas-bulb-breathe {
+  0%,
+  100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.xmas-charm {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: xmas-charm-sway 4.8s ease-in-out infinite;
+}
+
+.xmas-charm.right {
+  animation-delay: -2.2s;
+}
+
+@keyframes xmas-charm-sway {
+  0%,
+  100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+/* Interactive Brass Bell & Christmas Postcard Trigger — docked cleanly beside stage in open air, zero overlap with title/pack/buttons */
+.xmas-bell-trigger {
+  position: fixed;
+  right: max(18px, calc(50% - 260px));
+  top: clamp(146px, 21svh, 194px);
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 7px;
+  border-radius: 999px;
+  border: 1.2px solid #d5a95399;
+  background: linear-gradient(155deg, #214538 0%, #142c24 100%);
+  color: #fff3cf;
+  box-shadow:
+    0 3px 0 #0d1d17,
+    0 12px 22px -10px #0d1d17aa,
+    inset 0 1px 0 #ffffff2a;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease), opacity 0.2s;
+}
+
+body:not([data-screen='home']) .xmas-bell-trigger {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.92);
+}
+
+.xmas-bell-trigger:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 5px 0 #0d1d17,
+    0 16px 26px -10px #0d1d17cc,
+    inset 0 1px 0 #ffffff38;
+}
+
+.xmas-bell-trigger:active {
+  transform: translateY(1px);
+}
+
+.xmas-bell-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 30%, #9e2a2b, #69171a 85%);
+  box-shadow: inset 0 0 0 1px #f3cf7a88;
+  flex: none;
+}
+
+.xmas-bell-icon svg {
+  width: 17px;
+  height: 17px;
+  transform-origin: 50% 18%;
+  animation: xmas-bell-idle 5.5s ease-in-out infinite;
+}
+
+.xmas-bell-trigger.ringing .xmas-bell-icon svg {
+  animation: xmas-bell-ring 0.65s ease-in-out;
+}
+
+@keyframes xmas-bell-idle {
+  0%,
+  74%,
+  100% {
+    transform: rotate(0deg);
+  }
+  79% {
+    transform: rotate(-14deg);
+  }
+  84% {
+    transform: rotate(12deg);
+  }
+  89% {
+    transform: rotate(-7deg);
+  }
+  94% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes xmas-bell-ring {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  15% {
+    transform: rotate(-22deg) scale(1.1);
+  }
+  32% {
+    transform: rotate(20deg) scale(1.1);
+  }
+  48% {
+    transform: rotate(-15deg);
+  }
+  65% {
+    transform: rotate(11deg);
+  }
+  82% {
+    transform: rotate(-5deg);
+  }
+}
+
+.xmas-bell-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.xmas-bell-copy b {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffe8a6;
+}
+
+.xmas-bell-copy small {
+  font-size: 9.5px;
+  font-weight: 650;
+  color: #cfe4d9cc;
+  letter-spacing: 0.04em;
+}
+
+/* Vintage Archival Christmas Postcard Dialog */
+dialog.xmas-postcard-dialog {
+  width: min(calc(100% - 20px), 420px);
+  max-height: min(88vh, 660px);
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  box-shadow: 0 32px 68px #0a1410b8;
+  overflow: visible;
+}
+
+dialog.xmas-postcard-dialog:not([open]) {
+  display: none;
+}
+
+dialog.xmas-postcard-dialog::backdrop {
+  background: #0c1714aa;
+}
+
+.xmas-postcard {
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1.5px solid #d7be8a;
+  background: linear-gradient(180deg, #fffdf8 0%, #f5ecdc 100%);
+  box-shadow: inset 0 1px 0 #fff;
+  color: var(--ink);
+}
+
+/* Classic vintage crimson & spruce airmail edge strip */
+.xmas-airmail-bar {
+  height: 7px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #9e2a2b 0 11px,
+    #f9f3e6 11px 17px,
+    #1f4d3b 17px 28px,
+    #f9f3e6 28px 34px
+  );
+  border-bottom: 1px solid #d5c199;
+}
+
+.xmas-postcard-inner {
+  padding: 16px 18px 18px;
+}
+
+.xmas-postcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.xmas-postmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.xmas-wax-seal {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: block;
+  filter: drop-shadow(0 3px 5px #6b151844);
+}
+
+.xmas-wax-seal svg {
+  width: 100%;
+  height: 100%;
+}
+
+.xmas-postmark-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.xmas-postmark-code {
+  font: 800 12px/1.2 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  color: #8f2426;
+}
+
+.xmas-postmark-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #7d6f5f;
+}
+
+.xmas-postcard-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid #221b251c;
+  background: #fff;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.xmas-diorama {
+  border-radius: 13px;
+  overflow: hidden;
+  border: 1.5px solid #2a2130;
+  box-shadow: 0 0 0 2px #fffdf8, 0 8px 18px -12px #14221c88;
+  margin-bottom: 14px;
+}
+
+.xmas-diorama-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.xmas-postcard-title {
+  margin: 0 0 7px;
+  font-size: 18px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  color: #1c3a2f;
+}
+
+.xmas-postcard-body {
+  margin: 0 0 15px;
+  font-size: 13px;
+  line-height: 1.68;
+  color: #4a403a;
+}
+
+.xmas-postcard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.xmas-action-primary {
+  flex: 1 1 160px;
+  min-height: 38px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1.2px solid #8a2325;
+  background: linear-gradient(180deg, #b83436 0%, #8e2224 100%);
+  color: #fff6dc;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 2.5px 0 #611416, inset 0 1px 0 #ffffff33;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease), filter 0.15s;
+}
+
+.xmas-action-primary:hover {
+  filter: brightness(1.06);
+}
+
+.xmas-action-primary:active {
+  transform: translateY(1.5px);
+}
+
+.xmas-action-primary i {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: #ffffff26;
+  font-variant-numeric: tabular-nums;
+}
+
+.xmas-action-secondary {
+  flex: 0 1 auto;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1.2px solid #c9b58c;
+  background: #fffdf8;
+  color: #2c4a3d;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.xmas-action-secondary:hover {
+  border-color: #1f4d3b;
+  background: #f5fbf7;
+}
+
+.xmas-postcard-foot {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: #847768;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-bulb-halo,
+  .xmas-charm,
+  .xmas-bell-icon svg {
+    animation: none;
+  }
+}
+
+/* Narrow mobile adaptation: compact garland & circular floating bell tucked cleanly beside upper stage */
+@media (max-width: 560px) {
+  .xmas-garland {
+    height: 44px;
+  }
+  .xmas-bell-trigger {
+    right: 12px;
+    top: clamp(148px, 21svh, 186px);
+    padding: 4px;
+    gap: 0;
+  }
+  .xmas-bell-copy {
+    display: none;
+  }
+  .xmas-bell-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .xmas-bell-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .xmas-postcard-inner {
+    padding: 14px 14px 16px;
+  }
+  .xmas-postcard-title {
+    font-size: 16.5px;
+  }
+}

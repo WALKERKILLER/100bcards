@@ -2,6 +2,7 @@ import { GroupSummonOverlay } from './GroupSummonOverlay';
 import { MultiCeremonyOverlay } from './MultiCeremonyOverlay';
 import { AccountPanel } from './AccountPanel';
 import { LeaderboardPanel } from './LeaderboardPanel';
+import { ChristmasEasterEgg } from './ChristmasEasterEgg';
 
 const STAR_PATH_SMALL = 'M8 1 9.9 6.1 15 8 9.9 9.9 8 15 6.1 9.9 1 8 6.1 6.1Z';
 const STAR_PATH_SINGLE = 'M8 1.2 9.9 6.1 14.8 8 9.9 9.9 8 14.8 6.1 9.9 1.2 8 6.1 6.1Z';
@@ -385,6 +386,7 @@ export function GameShell() {
 
       <MultiCeremonyOverlay />
       <GroupSummonOverlay />
+      <ChristmasEasterEgg />
       <button type="button" className="single-skip" id="singleSkipBtn" hidden aria-label="跳过当前动画">
         <span id="singleSkipLabel">跳过</span>
         <svg viewBox="0 0 16 16" aria-hidden="true">

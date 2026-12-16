@@ -7,6 +7,7 @@ import './styles/04-multi-draw.css';
 import './styles/05-group-and-search.css';
 import './styles/06-cloud.css';
 import './styles/07-hok-pack.css';
+import './styles/08-christmas-theme.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(
