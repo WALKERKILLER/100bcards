@@ -9,6 +9,7 @@
  *   - hok     : 王者 (五条分路 + 典藏无双/情侣/年限/赛事/联动)
  */
 
+import { isXmasId } from './christmas-pack';
 import { isGroupId } from '../data/group-questions';
 import {
   getHokSkinByPersonId,
@@ -20,13 +21,15 @@ import {
 } from './hok-pack';
 import { resolveZodiac, type ZodiacElement } from './zodiac';
 
-export type BinderCategoryId = 'all' | 'classic' | 'group' | 'meme' | 'hok';
+export type BinderCategoryId = 'all' | 'classic' | 'group' | 'meme' | 'hok' | 'xmas';
 
 export interface BinderCategoryDef {
   id: BinderCategoryId;
   label: string;
   enLabel: string;
-  accent: 'default' | 'classic' | 'group' | 'meme' | 'hok';
+  accent: 'default' | 'classic' | 'group' | 'meme' | 'hok' | 'xmas';
+  /** Only show this pill when the player owns >=1 card in this category (keeps default rail clean). */
+  hideWhenEmpty?: boolean;
 }
 
 export interface BinderSubCategoryDef {
@@ -56,6 +59,7 @@ export const BINDER_CATEGORIES: readonly BinderCategoryDef[] = [
   { id: 'group', label: '群友', enLabel: 'Friends', accent: 'group' },
   { id: 'meme', label: '网络梗', enLabel: 'Memes', accent: 'meme' },
   { id: 'hok', label: '王者', enLabel: 'HoK', accent: 'hok' },
+  { id: 'xmas', label: '圣诞', enLabel: 'Xmas', accent: 'xmas', hideWhenEmpty: true },
 ];
 
 export const BINDER_SUB_CATEGORIES: Readonly<Record<Exclude<BinderCategoryId, 'all'>, readonly BinderSubCategoryDef[]>> = {
@@ -94,6 +98,9 @@ export const BINDER_SUB_CATEGORIES: Readonly<Record<Exclude<BinderCategoryId, 'a
     { id: 'zodiac', label: '年限', enLabel: 'Zodiac' },
     { id: 'esports', label: '赛事', enLabel: 'Esports' },
     { id: 'collab', label: '联动', enLabel: 'Collab' },
+  ],
+  xmas: [
+    { id: 'all', label: '圣诞夜五人行', enLabel: 'Christmas Set' },
   ],
 };
 
@@ -166,6 +173,7 @@ export function classifyBinderPrimaryId(
   id: number,
   memeIds: ReadonlySet<number>,
 ): Exclude<BinderCategoryId, 'all'> {
+  if (isXmasId(id)) return 'xmas';
   if (isGroupId(id)) return 'group';
   if (isHokId(id)) return 'hok';
   if (memeIds.has(id)) return 'meme';
@@ -274,6 +282,7 @@ export function countBinderCategories(
     group: 0,
     meme: 0,
     hok: 0,
+    xmas: 0,
   };
   for (let i = 0; i < keys.length; i++) {
     const primary = classifyBinderPrimaryKey(keys[i], ctx.memeIds);

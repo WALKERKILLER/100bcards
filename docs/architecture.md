@@ -29,7 +29,8 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── market-rules.ts           # 3-min rotating shelf, 5-min base pack cooldown, gold/group/meme/hok milestones
 │   │   ├── hok-pack.ts               # Honor of Kings pack draws, quality leap, shards/shop, crystals & 12 trophy evaluators
 │   │   ├── seasonal-theme.ts         # Christmas Day (Dec 25) seasonal easter egg resolver & postcard greetings
-│   │   ├── binder-categories.ts      # Two-level binder taxonomy (Humans, Friends, Memes, HoK) & O(1) key classifiers
+│   │   ├── christmas-pack.ts         # Christmas Eve Quintet 5-card limited set (920B namespace) & guaranteed unowned draws
+│   │   ├── binder-categories.ts      # Two-level binder taxonomy (Humans, Friends, Memes, HoK, Christmas) & O(1) key classifiers
 │   │   ├── binder-search.ts          # 4-tier fuzzy search, Unicode/S2T normalization, Damerau-Levenshtein
 │   │   ├── group-psychometrics.ts    # Deterministic 20-question psychometric scoring & rarity curve
 │   │   ├── admin-auth.ts             # Standalone local roster preview gate
@@ -44,7 +45,7 @@ This document is the ordered map of the repository: composition, modules, seams,
 │   │   ├── hok-skins.json            # 728-skin Honor of Kings catalog split into immutable data-hok chunk
 │   │   ├── s2t-data.js               # Simplified->Traditional CJK lookup tables (eagerly loaded for fuzzy search)
 │   │   └── i18n-data.js              # 17-language localization tables (lazy-loaded on demand for non-zh locales)
-│   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js, hok-portrait.ts)
+│   └── engine/                       # Imperative WebGL/Canvas/Web Audio runtime (bootstrap-game.js, hok-portrait.ts, christmas-portrait.ts)
 ├── server/                           # Hono/Better Auth API, SQLite service/events, migrations, tests
 ├── dist-server/                      # Generated Node entry points and copied SQL migrations
 ├── assets/                           # Preview visuals and repository media

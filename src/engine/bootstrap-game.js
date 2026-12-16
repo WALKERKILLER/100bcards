@@ -64,6 +64,12 @@ import {
   computeHokTrophyStats, hasAllFiveHokLanes,
 } from '../core/hok-pack';
 import { buildHokScene, paintHokScene } from './hok-portrait';
+import {
+  XMAS_CARD_COUNT, XMAS_PACK_GRANT_COUNT, isXmasId, getXmasPersonById,
+  drawXmasCard, countOwnedXmasCards,
+} from '../core/christmas-pack';
+import { buildXmasScene, paintXmasScene } from './christmas-portrait';
+import { resolveSeasonalTheme } from '../core/seasonal-theme';
 import hokEmblemUrl from '../assets/hok-emblem.png';
 import hokWordmarkUrl from '../assets/hok-wordmark.png';
 
@@ -116,7 +122,7 @@ const HISTORICAL_CATEGORIES=['科学家','哲学家','国家或政府首脑','�
 // Only people whose whole life is known: the living are left out.
 const CHIANG_ID=88202537867;
 const BUFFETT_ID=100_000_000_001;
-const supportedPersonId=id=>isGroupId(id)||(isHokId(id)&&!!getHokPersonById(id))||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
+const supportedPersonId=id=>isGroupId(id)||(isHokId(id)&&!!getHokPersonById(id))||isXmasId(id)||id===BUFFETT_ID||(id>=1&&id<=TOTAL);
 // Source: "1000亿分之一 · 中文网络迷因扩展版" — https://github.com/SHxiaoleya/100bcards-meme (commit f5002d0c)
 // Derived: curated Internet Meme Pack rarity mapping and inclusion alongside living/deceased historical rows.
 const MEME_SCORE=new Map(MEME_SPEC.map(([raw,score])=>[unmaskHistoricalId(raw),score]));
@@ -3070,6 +3076,10 @@ function loadPerson(key){
     const hp=getHokPersonById(id);
     if(hp)return hp;
   }
+  if(isXmasId(id)){
+    const xp=getXmasPersonById(id);
+    if(xp)return xp;
+  }
   const identity=identityOf(id);
   return snapshot(identity,clamp(age,0,identity.maxAge));
 }
@@ -4354,12 +4364,21 @@ function pxTick(){
     live.gone=0;
     if(live.visible&&!document.hidden){
       if(live.isHok)paintHokScene(canvas,live.scene,t);
+      else if(live.isXmas)paintXmasScene(canvas,live.scene,t);
       else pxPaint(canvas,live.scene,t);
     }
   }
   if(!pxLive.size){clearInterval(pxTimer);pxTimer=0;}
 }
 function portrait(canvas,p){
+  if(p?.isXmas&&p.xmasCard){
+    const scene=buildXmasScene(p.xmasCard);
+    paintXmasScene(canvas,scene,performance.now()/1000);
+    if(motion.matches)return;
+    pxLive.set(canvas,{scene,visible:true,gone:0,isXmas:true});pxSeen?.observe(canvas);
+    if(!pxTimer)pxTimer=setInterval(pxTick,110);
+    return;
+  }
   if(p?.isHok&&p.hokSkin){
     const scene=buildHokScene(p.hokSkin);
     paintHokScene(canvas,scene,performance.now()/1000);
@@ -4607,12 +4626,13 @@ const FOILS={
   purple:[['#e2c8ff','#9a63ee','#4a1ba6','#b488fa','#ecd8ff','#7038d0'],'#2a0d5e'],
   gold:[['#ffe9a0','#eab53a','#a66a08','#f2cc5e','#ffefb8','#c98a18'],'#4a2c05'],
   hok:[['#162a68','#2d54b8','#0c173d','#4270dc','#1a3278','#09112e'],'#09112e'],
+  xmas:[['#173e2e','#2c684d','#0d261c','#3b7f60','#1a4735','#0a1c14'],'#0d261c'],
 };
-const JEWEL_PACKS=new Set(['superRare','mega','gold','meme','hok']);
+const JEWEL_PACKS=new Set(['superRare','mega','gold','meme','hok','xmas']);
 function packLook(key){
   const name=String(key).split(':')[0],kind=packKind(key),base=name!=='superRare'&&name.endsWith('Rare')?name.slice(0,-4):name;
   const family=kind.famous?'famous':SYMBOL_PACKS.has(name)?'symbol':PACK_ART[base]?'nation':ERA_ART[base]?'era':JEWEL_PACKS.has(name)?'jewel':'globe';
-  const foil=kind.famous?kind.shelf:name==='hok'?'hok':name==='gold'?'gold':name==='superRare'||name==='mega'||name==='meme'?'purple':kind.shelf==='blue'?'blue':null;
+  const foil=kind.famous?kind.shelf:name==='hok'?'hok':name==='xmas'?'xmas':name==='gold'?'gold':name==='superRare'||name==='mega'||name==='meme'?'purple':kind.shelf==='blue'?'blue':null;
   return {name,base,kind,family,foil};
 }
 const packSpin=key=>{const look=packLook(key);return look.family==='symbol'?-999:look.family!=='globe'?-2000:look.kind.lon===null?-99:look.kind.lon*Math.PI/180;};
@@ -4782,6 +4802,37 @@ function paintJewel(ctx,name){
     ctx.restore();
     return;
   }
+  if(name==='xmas'){
+    ctx.save();
+    // Warm candlelight halo behind the wax-seal wreath
+    const halo=ctx.createRadialGradient(cx,cy-3,2,cx,cy-3,33);
+    halo.addColorStop(0,'rgba(255,232,158,.52)');halo.addColorStop(.5,'rgba(196,52,54,.24)');halo.addColorStop(1,'rgba(13,38,28,0)');
+    ctx.fillStyle=halo;ctx.beginPath();ctx.arc(cx,cy-3,33,0,TAU);ctx.fill();
+    // Gilded pine wreath ring
+    ctx.strokeStyle='#e8c468';ctx.lineWidth=1.1;ctx.beginPath();ctx.arc(cx,cy-3,26.5,0,TAU);ctx.stroke();
+    ctx.strokeStyle='#2f7556';ctx.lineWidth=4.2;ctx.beginPath();ctx.arc(cx,cy-3,22.5,0,TAU);ctx.stroke();
+    ctx.strokeStyle='#1d4d38';ctx.lineWidth=1.6;ctx.setLineDash([2.4,2.2]);ctx.beginPath();ctx.arc(cx,cy-3,22.5,0,TAU);ctx.stroke();ctx.setLineDash([]);
+    // Holly berries along wreath
+    ctx.fillStyle='#d1393b';
+    for(let a=0;a<8;a++){
+      const ang=(a/8)*TAU;
+      ctx.beginPath();ctx.arc(cx+Math.cos(ang)*22.5,cy-3+Math.sin(ang)*22.5,1.8,0,TAU);ctx.fill();
+    }
+    // Center antique crimson wax seal with golden 8-point North Star
+    ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=6;ctx.shadowOffsetY=2;
+    const wax=ctx.createRadialGradient(cx-4,cy-7,1,cx,cy-3,15);
+    wax.addColorStop(0,'#d44042');wax.addColorStop(.65,'#9e2528');wax.addColorStop(1,'#6d1417');
+    ctx.fillStyle=wax;ctx.beginPath();ctx.arc(cx,cy-3,14.5,0,TAU);ctx.fill();
+    ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+    ctx.strokeStyle='#f6d98c';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(cx,cy-3,11.6,0,TAU);ctx.stroke();
+    ctx.fillStyle='#fff2bf';
+    ctx.beginPath();
+    ctx.moveTo(cx,cy-12);ctx.lineTo(cx+2.1,cy-5.2);ctx.lineTo(cx+9,cy-3);ctx.lineTo(cx+2.1,cy-0.8);
+    ctx.lineTo(cx,cy+6);ctx.lineTo(cx-2.1,cy-0.8);ctx.lineTo(cx-9,cy-3);ctx.lineTo(cx-2.1,cy-5.2);
+    ctx.closePath();ctx.fill();
+    ctx.restore();
+    return;
+  }
   const dark=name==='gold'?'#3a2206':'#1e0b45',rim=name==='gold'?'#ffe9a0':'#e9d2ff';
   ctx.save();ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=6;ctx.shadowOffsetY=2;
   const d=ctx.createRadialGradient(cx-8,cy-10,2,cx,cy,30);d.addColorStop(0,shade(dark,.25));d.addColorStop(1,dark);ctx.fillStyle=d;ctx.beginPath();ctx.arc(cx,cy,29,0,TAU);ctx.fill();ctx.restore();
@@ -4893,7 +4944,14 @@ function paintLabel(canvas,back,flatGlobe,packKey=pack3d.packKey){
   for(const y of [0,137]){ctx.fillStyle=edge;ctx.fillRect(0,y,104,13);}
   ctx.fillStyle=line;ctx.fillRect(0,13,104,.35);ctx.fillRect(0,136.65,104,.35);
   ctx.textBaseline='alphabetic';
-  if(foil==='hok'){
+  if(foil==='xmas'){
+    ctx.strokeStyle='rgba(246,214,126,.92)';ctx.lineWidth=1.05;ctx.strokeRect(4.5,17.5,95,115);
+    ctx.strokeStyle='rgba(206,66,68,.55)';ctx.lineWidth=.45;ctx.strokeRect(6.5,19.5,91,111);
+    ctx.strokeStyle='#fff2b8';ctx.lineWidth=1.2;
+    for(const [x,y,dx,dy] of [[5.5,18.5,7,7],[98.5,18.5,-7,7],[5.5,131.5,7,-7],[98.5,131.5,-7,-7]]){
+      ctx.beginPath();ctx.moveTo(x+dx,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy);ctx.stroke();
+    }
+  }else if(foil==='hok'){
     ctx.strokeStyle='rgba(246,214,126,.92)';ctx.lineWidth=1.05;ctx.strokeRect(4.5,17.5,95,115);
     ctx.strokeStyle='rgba(128,214,255,.45)';ctx.lineWidth=.4;ctx.strokeRect(6.5,19.5,91,111);
     // Gilded corner brackets
@@ -5745,6 +5803,7 @@ PACK_KINDS.modern={name:'现代包',groups:null,weights:BASE_CARD_WEIGHTS,lon:nu
 PACK_KINDS.superRare={name:'超稀有包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 PACK_KINDS.meme={name:'网络迷因包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple',curated:true,filter:{ids:MEME_IDS}};
 PACK_KINDS.hok={name:'王者卡包',groups:null,weights:HOK_PACK_WEIGHTS,lon:null,sky:'rare',shelf:'purple',hok:true};
+PACK_KINDS.xmas={name:'圣诞邮袋',groups:null,weights:[0,220,260,340,180],lon:null,sky:'rare',shelf:'gold',xmas:true};
 PACK_KINDS.mega={name:'超大稀有包',groups:null,weights:[0,500,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 // Themed packs: a filter on the person as they are on the card (age, sex, an attribute, a trade).
 {const themed=(key,name,filter)=>{PACK_KINDS[key]={name,groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'base',filter,shelf:'normal'};},attr=i=>p=>p.attributes[i].score>=85;
@@ -6353,7 +6412,7 @@ function readUrPity(value,keys,gifted){
   return keys.some(key=>!gifts.has(key)&&loadPerson(key).tier===4)?-1:0;
 }
 function load(){
-  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,skipAnim:false,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[],hok:defaultHokState()};
+  const fresh={keys:[],favorites:[],pending:null,draws:0,sound:true,skipAnim:false,guideSeen:false,wishHistory:[],cardWishes:{},drama:dramaState(),packs:{'base:1':BASE_START},baseLimited:true,chests:0,pity:{off:false,boost:0},pitySR:{off:false,boost:0},urPity:0,currentPack:'base:1',market:null,gifted:[],pastLives:{},nameOverrides:{},freeUsed:[],giftDay:null,trophy:null,level:{lv:1,charge:0},parked:{},groupRoster:[],hok:defaultHokState(),xmasClaimYear:0};
   try{
     let raw=activeHooks.initialSave||JSON.parse(localStorage.getItem(STORE));
     if(cloudMode&&raw)raw=remapLegacyGroups(raw);
@@ -6400,7 +6459,7 @@ function load(){
     }
     const savedTierCounts=Array.isArray(raw.tierCounts)&&raw.tierCounts.length===5&&raw.tierCounts.every(v=>Number.isSafeInteger(v)&&v>=0)&&raw.tierCounts.reduce((a,b)=>a+b,0)===keys.length?raw.tierCounts.slice():null;
     if(savedTierCounts)loadedTierCounts=savedTierCounts;
-    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[],hok:sanitizeHokState(raw.hok)};
+    return {keys,favorites,wishHistory,cardWishes,pending,draws:Number.isSafeInteger(raw.draws)&&raw.draws>=0?raw.draws:0,sound:raw.sound!==false,skipAnim:raw.skipAnim===true,guideSeen:raw.guideSeen===true,drama,packs,currentPack,market,gifted,pastLives,nameOverrides,freeUsed,giftDay,trophy,level,parked,baseLimited:true,chests:Number.isSafeInteger(raw.chests)&&raw.chests>=0?raw.chests:0,pity:readPity(raw.pity,.8,keys),pitySR:readPity(raw.pitySR,.5,keys),urPity,groupRoster,localGroupCards:Array.isArray(raw.localGroupCards)?raw.localGroupCards:[],hok:sanitizeHokState(raw.hok),xmasClaimYear:Number.isSafeInteger(raw.xmasClaimYear)&&raw.xmasClaimYear>=2020?raw.xmasClaimYear:0};
   }catch{
     storageIssue=true;
     return fresh;
@@ -7457,7 +7516,7 @@ function cardGrade({tier,score},key=''){
   const grade=RARITIES[tier].key;
   return `<button type="button" class="rarity card-grade ${grade}" data-score-rank="${key}" aria-label="${grade} ${score}，查看卡片排名">${grade}<strong>${score}</strong></button>`;
 }
-const serial=p=>p?.isHok?`<span class="serial">${safe(p.hokSerial)}</span>`:`<span class="serial">NO. ${String(p.id).padStart(11,'0')}</span>`;
+const serial=p=>p?.isHok?`<span class="serial">${safe(p.hokSerial)}</span>`:p?.isXmas?`<span class="serial xmas-serial">❄ ${safe(p.xmasSerial)}</span>`:`<span class="serial">NO. ${String(p.id).padStart(11,'0')}</span>`;
 const views={home:byId('homeView'),result:byId('resultView'),binder:byId('binderView'),market:byId('marketView'),trophy:byId('trophyView'),multi:byId('multiView'),group:byId('groupView')};
 const stage=byId('stage'),pouch=byId('pouch'),card=byId('personCard'),cardStage=byId('cardStage'),dialog=byId('dialog'),packWrap=byId('packWrap');
 let screen='home',viewed=null,resultSource='home',binderReturn=null,opening=false,binderFilter=false,binderCategory='all',binderSubCategory='all',binderTier=null,binderPage=0,returnFocus=null;
@@ -7531,7 +7590,7 @@ function counters(){
   {const fresh=!save.draws&&!save.keys.length,body=document.body.classList; // a new player's home fills in two seconds after the first pack opens
     if(fresh)body.add('fresh');else if(body.contains('fresh')&&!freshTimer)freshTimer=setTimeout(()=>body.remove('fresh'),2000);}
   try{renderColdStreakPill();}catch{}
-  try{const gb=byId('giftButton');if(gb)gb.classList.toggle('has-letter',save.draws>0&&save.giftDay?.letter!==dayKey());}catch{}
+  try{const gb=byId('giftButton');if(gb)gb.classList.toggle('has-letter',save.draws>0&&save.giftDay?.letter!==dayKey());if(typeof emitXmasState==='function')emitXmasState();}catch{}
 }
 function updateFavoriteButton(button,active){
   const label=active?'取消收藏':'收藏档案';
@@ -7629,7 +7688,7 @@ function nameOf(p){
   return !LANG.startsWith('zh')&&p.historical?historicalById.get(p.id)?.[16]??p.name:p.name;
 }
 function detectGapDiscovery(p){
-  if(!trophyAcc||trophyAcc.len<1000||!p||p.isGroup||p.isHok)return null;
+  if(!trophyAcc||trophyAcc.len<1000||!p||p.isGroup||p.isHok||p.isXmas)return null;
   if(p.place&&!trophyAcc.places.has(p.place))return {kindZh:'出生地',kindEn:'birthplace',label:p.place};
   if(p.role&&!trophyAcc.roles.has(p.role))return {kindZh:'职业',kindEn:'occupation',label:p.role};
   if(Array.isArray(p.tags)){
@@ -7655,7 +7714,7 @@ function renderPerson(p,source,animate=false,opts={}){
   endCeremony();
   const quick=Boolean(opts.quick);
   const reveal=animate&&!quick&&!motion.matches;
-  const shown=p.isGroup||p.isHok?Math.max(4,tagsPerRow()):tagsPerRow();
+  const shown=p.isGroup||p.isHok||p.isXmas?Math.max(4,tagsPerRow()):tagsPerRow();
   const tags=p.tags.slice(0,shown).map(tagMarkup).join('')+(p.tags.length>shown?`<button class="ability-more" data-more-tags>查看更多<b>${p.tags.length}</b></button>`:'');
   const historical=p.historical;
   const lifeKnown=p.life!==null;
@@ -7666,11 +7725,14 @@ function renderPerson(p,source,animate=false,opts={}){
   const role=p.role?' · '+safe(p.role):'';
   const grade=RARITIES[p.tier].key;
   const hs=p.isHok?p.hokSkin:null;
+  const xs=p.isXmas?p.xmasCard:null;
   const originLine=p.isGroup
     ?`<p class="origin">群友限定${p.role?' · '+safe(p.role):''}</p>`
     :hs
       ?`<p class="origin">王者皮肤 · ${safe(hs.hero)}（${safe(hs.heroTitle)}）<br>${safe(hs.lane)} · ${safe(hs.tag)}</p>`
-      :`<p class="origin">${birthLabel(p)}出生 · ${origin}<br>${calendar(p.year)} · ${p.female?'女':'男'}${role}</p>`;
+      :xs
+        ?`<p class="origin">圣诞限定 · ${safe(xs.place)}<br>${safe(xs.era)} · ${safe(xs.role)}</p>`
+        :`<p class="origin">${birthLabel(p)}出生 · ${origin}<br>${calendar(p.year)} · ${p.female?'女':'男'}${role}</p>`;
   let lifeBlock='';
   if(p.isGroup){
     const items=[];
@@ -7681,11 +7743,13 @@ function renderPerson(p,source,animate=false,opts={}){
   }else if(hs){
     const hasSeries=hs.series&&hs.series!==hs.tag;
     lifeBlock=`<dl class="life group-life"><div><dt>皮肤品级</dt><dd><strong>${safe(hs.tag)}</strong></dd></div><div><dt>${hasSeries?'所属套系':'英雄分路'}</dt><dd><strong>${safe(hasSeries?hs.series:hs.lane)}</strong></dd></div></dl>`;
+  }else if(xs){
+    lifeBlock=`<dl class="life group-life"><div><dt>冬日邮戳</dt><dd><strong>${safe(xs.serial)}</strong></dd></div><div><dt>限定典藏</dt><dd><strong>圣诞夜五人行</strong></dd></div></dl>`;
   }else{
     lifeBlock=`<dl class="life"><div><dt>抽到时</dt><dd>${formatAge(p.age)}</dd></div><div><dt>还能活</dt><dd>${lifeKnown?ageApprox+formatRemaining(p.remaining):'—'}</dd></div><div class="life-span ${lifeTier?'rare-life '+lifeRarity:''}"><dt><button type="button" class="life-rank-trigger" data-life-rank aria-label="一生寿命，查看寿命排名">一生寿命${badge(lifeTier)}</button></dt><dd>${lifeKnown?ageApprox+formatAge(p.life):'未详'}</dd></div></dl>${lifeKnown?`<div class="life-line ${lifeTier?lifeRarity:''}" role="progressbar" aria-label="已度过的寿命" aria-valuenow="${Math.round(100*p.age/p.life)}"><i style="width:${(100*p.age/p.life).toFixed(2)}%"></i></div>`:''}`;
   }
   cardStage.className='card-stage '+grade+(reveal?'':' lit');
-  card.className=`card rarity-frame ${grade}${hs?' hok-card':''}${reveal?' hold':quick&&!motion.matches?' reveal-instant':''}`;
+  card.className=`card rarity-frame ${grade}${hs?' hok-card':''}${xs?' xmas-card':''}${reveal?' hold':quick&&!motion.matches?' reveal-instant':''}`;
   renderCardStack(source==='home'&&revealTotal>1?revealTotal:0,reveal);
   card.innerHTML=`<div class="card-body">${[1,2,3].map(z=>`<i class="edge" style="--z:-${z}px"></i>`).join('')}${reveal&&p.tier?'<div class="card-back" aria-hidden="true"></div>':''}<div class="card-inner">${reveal&&p.tier===4?'<div class="foil-skin" aria-hidden="true"><i></i></div>':''}${p.tier===3?`<div class="twinkles" aria-hidden="true">${'<i></i>'.repeat(11)}</div>`:''}${p.tier===4?`<div class="ur-motes" aria-hidden="true">${UR_MOTES}</div>`:''}<div class="portrait"><canvas width="672" height="352" aria-hidden="true"></canvas><div class="portrait-meta">${serial(p)}</div></div>
     <div class="record"><div class="record-content"><div class="name-row"><span class="rarity name-grade ${grade}">${grade}</span><h2 id="personName" tabindex="-1">${safe(nameOf(p))}</h2><span class="card-score" aria-label="${p.score} 分">${p.score}</span></div>${originLine}
@@ -7703,7 +7767,7 @@ function renderPerson(p,source,animate=false,opts={}){
   const resultSkip=byId('resultSkipToggle');
   if(resultSkip)resultSkip.hidden=source!=='home';
   syncSkipAnimUI();
-  byId('shareRow').hidden=source!=='binder'||isNamesakeCard(personKey(p))||!!p.isGroup||!!p.isHok;
+  byId('shareRow').hidden=source!=='binder'||isNamesakeCard(personKey(p))||!!p.isGroup||!!p.isHok||!!p.isXmas;
   favoriteState();counters();show('result');
   fitCardText();
   byId('personName').focus({preventScroll:true});
@@ -7873,13 +7937,14 @@ function drawFromPack(key,state=save.drama,lv=save.level.lv){
   const kind=packKind(key);
   if(kind.group)return {person:drawGroupPackPerson(),queue:state.queue.slice()};
   if(kind.hok){const res=drawHokSkin(HOK_PACK_WEIGHTS);return {person:res.person,queue:state.queue.slice(),hokUpgrade:res.upgradedFrom};}
+  if(kind.xmas){return {person:drawXmasCard(ownedKeysSet),queue:state.queue.slice()};}
   if(kind.famous)return {person:drawFamousPack(kind),queue:state.queue.slice()};
   const streakWeights=kind.weights===BASE_CARD_WEIGHTS?coldStreakWeights(kind.weights,lv,save.trophy?.n?.dry??0):kind.weights;
   const baseWeights=pityWeights(streakWeights),weights=urPityWeights(baseWeights,lv);
   const keepUR=weights!==baseWeights;
   if(kind.filter)return {person:availableWish(drawFiltered(kind,weights,lv,keepUR),new Set(save.wishHistory)),queue:state.queue.slice()};
   const recentNames=new Set(save.keys.slice(-99).map(item=>{
-    const id=Number(item.split(':')[0]);return isGroupId(id)?getGroupPersonById(id)?.name:isHokId(id)?getHokPersonById(id)?.name:identityOf(id).name;
+    const id=Number(item.split(':')[0]);return isGroupId(id)?getGroupPersonById(id)?.name:isHokId(id)?getHokPersonById(id)?.name:isXmasId(id)?getXmasPersonById(id)?.name:identityOf(id).name;
   }));
   if(!save.draws&&!save.keys.length){ // a new player's very first card is always an N
     for(let i=0;i<12;i++){const first=drawDramaticPack(state,save.wishHistory,[1,0,0,0,0],recentNames,new Set(),kind.groups);if(first.person.tier===0)return first;}
@@ -8582,7 +8647,7 @@ function renderBinderCategoryBars(favKeys,catKeys,ctx){
   const isEn=LANG==='en';
   if(binderCatFilter){
     const catCounts=countBinderCategories(favKeys,ctx);
-    binderCatFilter.innerHTML=BINDER_CATEGORIES.map(cat=>{
+    binderCatFilter.innerHTML=BINDER_CATEGORIES.filter(cat=>!cat.hideWhenEmpty||(catCounts[cat.id]??0)>0||binderCategory===cat.id).map(cat=>{
       const active=binderCategory===cat.id,cnt=catCounts[cat.id]??0;
       const label=isEn?cat.enLabel:cat.label;
       return `<button type="button" role="tab" class="binder-cat-pill cat-${cat.accent}${cnt===0&&cat.id!=='all'?' is-empty':''}" data-binder-cat="${cat.id}" aria-selected="${active}" aria-pressed="${active}"><span>${safe(label)}</span><i class="binder-pill-cnt">${number(cnt)}</i></button>`;
@@ -8711,8 +8776,8 @@ function renderBinder(force=false){
   list.innerHTML=people.map((p,i)=>{
     const rawKey=pageKeys[i],key=personKey(p),active=favored.has(key)||favored.has(rawKey);
     const label=active?'取消收藏':'收藏档案';
-    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.place);
-    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?p.hokSkin.tag:localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
+    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.isXmas?'圣诞限定':p.place);
+    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?p.hokSkin.tag:p.isXmas?p.xmasCard.era:localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
     const nameHtml=hasQuery?highlightText(dispName,tokens):safe(dispName);
     const placeHtml=hasQuery?highlightText(dispPlace,tokens):safe(dispPlace);
     let hitHtml='';
@@ -10034,8 +10099,8 @@ function renderMulti(animate=false){
     const key=personKey(p),isNew=multiNewSet.has(key)&&!markedNew.has(key);
     if(isNew)markedNew.add(key);
     const hokOut=multiHokSummary?.outcomes?.[index]??null;
-    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.place);
-    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?(hokOut?.shardsGained?`+${hokOut.shardsGained}碎片`:p.hokSkin.tag):localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
+    const dispName=localizedText(nameOf(p)),dispPlace=localizedText(p.isGroup?'群友限定':p.isHok?p.hokSkin.hero:p.isXmas?'圣诞限定':p.place);
+    const ageText=p.isGroup?(p.mbti||p.role||''):p.isHok?(hokOut?.shardsGained?`+${hokOut.shardsGained}碎片`:p.hokSkin.tag):p.isXmas?p.xmasCard.era:localizedText(`${Math.floor(p.age/12)||p.age}${p.age>=12?'岁':'个月'}`);
     const cls=playAnim?'mcard':'mcard instant flipped';
     return `<div class="${cls}" data-mpos="${i}" data-multi-idx="${index}" style="--deal-delay:${Math.min(i,14)*34}ms">
       <div class="mcard-inner">
@@ -10332,7 +10397,13 @@ let giftPending=null;
 function openGift(){
   giftPending=null;
   const today=giftToday(),letterUsed=today.letter===today.day;
-  const letterCard=`<div class="gift-letter-card${letterUsed?' claimed':''}" data-no-i18n><div class="gift-letter-copy"><div class="gift-letter-head"><span class="gift-letter-badge">${safe(D('每日免费','Daily Free'))}</span><strong>${safe(D('今日来信','Daily Letter'))}</strong></div><p class="gift-letter-desc">${safe(letterUsed?D('今日的陌生人来信已拆阅，明天再来吧。','You opened today’s letter. Come back tomorrow.'):D('每天可免费拆开 1 封陌生人来信，获得 1 张未拥有档案并计入礼物奖杯。','Open 1 free stranger letter daily for an unowned card that counts toward Gifts.'))}</p></div><button type="button" class="claim gift-letter-btn" data-gift="letter"${letterUsed?' disabled':''}>${safe(letterUsed?D('今日已拆','Opened Today'):D('拆开今日来信','Open Daily Letter'))}</button></div><div class="gift-divider" data-no-i18n><span>${safe(D('好友分享码','Friend’s Gift Code'))}</span></div>`;
+  const xmasActive=resolveSeasonalTheme(new Date(),location.search).active;
+  const letterBadge=xmasActive?D('🎄 圣诞特供','🎄 Holiday Free'):D('每日免费','Daily Free');
+  const letterTitle=xmasActive?D('圣诞特别来信','Christmas Special Letter'):D('今日来信','Daily Letter');
+  const letterDesc=letterUsed
+    ?(xmasActive?D('今日的圣诞特别来信已拆阅，祝你节日温暖平安。','You opened today’s Christmas letter. Wishing you warmth.'):D('今日的陌生人来信已拆阅，明天再来吧。','You opened today’s letter. Come back tomorrow.'))
+    :(xmasActive?D('冬日邮局为你寄来 1 封火漆封缄的圣诞特别来信：拆开获赠 1 张未拥有档案，并点亮圣诞隐藏奖杯！','The Winter Post sent a wax-sealed Christmas letter: open for 1 unowned card and unlock a hidden holiday trophy!'):D('每天可免费拆开 1 封陌生人来信，获得 1 张未拥有档案并计入礼物奖杯。','Open 1 free stranger letter daily for an unowned card that counts toward Gifts.'));
+  const letterCard=`<div class="gift-letter-card${letterUsed?' claimed':''}${xmasActive?' xmas-letter':''}" data-no-i18n><div class="gift-letter-copy"><div class="gift-letter-head"><span class="gift-letter-badge">${safe(letterBadge)}</span><strong>${safe(letterTitle)}</strong></div><p class="gift-letter-desc">${safe(letterDesc)}</p></div><button type="button" class="claim gift-letter-btn" data-gift="letter"${letterUsed?' disabled':''}>${safe(letterUsed?D('今日已拆','Opened Today'):xmasActive?D('拆开圣诞来信','Open Christmas Letter'):D('拆开今日来信','Open Daily Letter'))}</button></div><div class="gift-divider" data-no-i18n><span>${safe(D('好友分享码','Friend’s Gift Code'))}</span></div>`;
   openDialog('礼物',`${letterCard}<p class="gift-lead">领取其他人分享给你的卡！</p><textarea class="gift-input" id="giftInput" rows="2" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="粘贴代码"></textarea><div class="share-actions"><button type="button" class="claim" data-gift="photo">从相册导入</button><button type="button" class="claim" data-gift="claim">领取</button></div><p class="gift-message" id="giftMessage" role="status"></p><input type="file" id="giftFile" accept="image/*" hidden>`);
 }
 function claimDailyLetter(button){
@@ -10357,10 +10428,12 @@ function claimDailyLetter(button){
   (save.gifted??=[]).push(key);
   today.count++;today.letter=today.day;
   save.trophy.n.gifts=(save.trophy.n.gifts??0)+1;
+  const xmasActive=resolveSeasonalTheme(new Date(),location.search).active;
+  if(xmasActive)save.trophy.n.xmasLetter=(save.trophy.n.xmasLetter??0)+1;
   addCharge([picked.tier]);
-  storeSave();counters();checkTrophies(false,'gifts');
+  storeSave();counters();checkTrophies(false,xmasActive?null:'gifts');
   dialog.close();
-  revealQueue=[];renderPerson(loadCollectedPerson(key),'gift',true,{notice:{tone:'letter',text:D('今日来信 · 获赠未拥有档案（已计入礼物）','Daily Letter · New unowned card (+1 Gift)')}});
+  revealQueue=[];renderPerson(loadCollectedPerson(key),'gift',true,{notice:{tone:'letter',text:xmasActive?D('🎄 圣诞特别来信 · 获赠未拥有档案并触发雪夜来信彩蛋','🎄 Christmas Letter · New unowned card + hidden trophy!'):D('今日来信 · 获赠未拥有档案（已计入礼物）','Daily Letter · New unowned card (+1 Gift)')}});
 }
 function redeemGift(text){
   const say=t=>{byId('giftMessage').textContent=t;};
@@ -10964,12 +11037,15 @@ const TROPHY_TRACKS=[
   {id:'hok_esports',hok:true,name:'看比赛',goal:n=>`收集 ${n} 款赛事或 FMVP 皮肤`,steps:[[1,TW],[4,TB],[10,TP],[18,TO],[26,TX]],value:s=>s.hok.esports},
   {id:'hok_collab',hok:true,name:'跨界',goal:n=>`收集 ${n} 款正版联动皮肤`,steps:[[1,TW],[5,TB],[12,TP],[22,TO],[35,TX]],value:s=>s.hok.collab},
   {id:'hok_five',hok:true,name:'五排',goal:n=>`${n} 次在王者连抽中同时集齐 5 条分路`,steps:[[1,TP],[5,TO],[15,TX]],value:()=>tn('hokFive')},
+  {id:'xmas_bell',hidden:true,xmas:true,name:'圣诞铃声',goal:()=>'在圣诞冬日邮局连摇 5 次黄铜铃铛',steps:[[1,TX]],value:()=>tn('xmasBell')},
+  {id:'xmas_set',hidden:true,xmas:true,name:'冬夜来客',goal:n=>`集齐 ${n} 张圣诞夜五人行限定卡`,steps:[[5,TO]],value:s=>s.xmasOwned},
+  {id:'xmas_letter',hidden:true,xmas:true,name:'雪夜来信',goal:()=>'在圣诞节拆开今日来信',steps:[[1,TP]],value:()=>tn('xmasLetter')},
   {id:'total',name:'奖杯',goal:n=>`获得 ${n} 个奖杯`,steps:[[20,TW],[60,TB],[110,TP],[170,TO],[230,TX]],value:s=>s.total},
 ];
 const stepGoal=(track,k)=>track.steps[k][0],stepGrade=(track,k)=>k<0?-1:track.steps[k][1];
 const trophyMemo=new Map();
 const DERIVED_CACHE_KEY='100bcards-derived-v2:'+STORE;
-const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads','hok_leap','hok_f2p','hok_five']);
+const FAST_TROPHY_IDS=new Set(['open','cards','level','kinds','ten','gold','blue','twin','hot','dry','night','dawn','streak','market','refresh','past','namesake','fav','shares','gifts','ads','hok_leap','hok_f2p','hok_five','xmas_bell','xmas_letter']);
 var trophyAcc=null;let trophyWarmTimer=0,derivedSaveTimer=0,derivedCachedLen=0,trophyWarmQuiet=false,trophyLastPaint=0;
 function derivedGroupSig(){return cloudMode?'cloud:'+appliedPoolSig:groupRosterSig(activeGroupRoster());}
 function ownGroupCardId(){
@@ -11114,6 +11190,7 @@ function trophyStatsFromAcc(a){
     polymath:a.polymath,blank:a.blank,millennial:a.millennial,
     wishes:a.wishes.size,cohortMax:a.cohortMax,reunion:countReunions(save.keys),
     hok:cachedHokTrophyStats(),
+    xmasOwned:countOwnedXmasCards(save.keys),
   };
 }
 function trophyStats(){
@@ -11156,7 +11233,7 @@ function scheduleTrophyWarmup(quiet,priority=false){
 function trophyStates(stats=trophyStats()){
   const state=track=>{
     const value=track.value(stats)||0,reached=track.steps.filter(([n])=>value>=n).length;
-    if(track.retired){
+    if(track.retired||track.hidden){
       if(!reached)return null;
       track={...track,steps:track.steps.slice(0,reached)};
     }
@@ -11261,8 +11338,8 @@ function renderTrophies(states=trophyStates()){
   byId('trophyCount').innerHTML=`<b>${got}</b> / ${all}`;
   byId('trophyList').innerHTML=rows.map((s,i)=>{
     const {track}=s,pips=track.steps.map((_,k)=>`<i class="${k<s.reached?'on':''}"></i>`).join('');
-    const hokBadge=track.hok&&trophyTab==='all'?`<span class="t-hok-tag">王者</span>`:'';
-    return `<div class="trophy-row${track.hok?' hok-trophy':''}${s.done?' done':''}${s.reached?'':' none'}" style="--i:${Math.min(i,14)}">${cupIcon(stepGrade(track,s.reached-1))}<div class="t-main"><div class="t-head"><b>${track.name}</b>${hokBadge}<span class="t-pips">${pips}</span></div><div class="t-goal">${track.goal(s.target)}</div>${s.done?'':`<div class="t-bar"><i style="width:${Math.round(s.ratio*100)}%"></i></div>`}</div>${s.done?'':`<span class="t-num">${number(Math.min(s.value,s.target))}/${number(s.target)}</span>`}</div>`;
+    const hokBadge=track.hok&&trophyTab==='all'?`<span class="t-hok-tag">王者</span>`:track.xmas?`<span class="t-xmas-tag">彩蛋</span>`:'';
+    return `<div class="trophy-row${track.hok?' hok-trophy':''}${track.xmas?' xmas-trophy':''}${s.done?' done':''}${s.reached?'':' none'}" style="--i:${Math.min(i,14)}">${cupIcon(stepGrade(track,s.reached-1))}<div class="t-main"><div class="t-head"><b>${track.name}</b>${hokBadge}<span class="t-pips">${pips}</span></div><div class="t-goal">${track.goal(s.target)}</div>${s.done?'':`<div class="t-bar"><i style="width:${Math.round(s.ratio*100)}%"></i></div>`}</div>${s.done?'':`<span class="t-num">${number(Math.min(s.value,s.target))}/${number(s.target)}</span>`}</div>`;
   }).join('');
 }
 byId('trophyTabs')?.addEventListener('click',event=>{
@@ -11291,8 +11368,53 @@ trophyReady=true;
 trophyWarmQuiet=trophyFirstRun;
 restoreDerivedCache();
 if(save.keys.length-(trophyAcc?.len??0)>60)scheduleTrophyWarmup(trophyFirstRun);else checkTrophies(trophyFirstRun);
+emitXmasState();
 if(!save.draws&&!save.keys.length&&pending&&pending.tier>0&&!packKind(save.currentPack).famous&&!packKind(save.currentPack).group){pending=null;save.pending=null;createPending();}
 if(!save.sound){save.sound=true;storeSave();}
+function emitXmasState(){
+  const year=new Date().getFullYear();
+  const detail={
+    claimedYear:save.xmasClaimYear||0,
+    claimedThisYear:(save.xmasClaimYear||0)===year,
+    ownedCount:countOwnedXmasCards(save.keys),
+    totalCount:XMAS_CARD_COUNT,
+    packStock:save.packs['xmas:1']||0,
+    bellUnlocked:(save.trophy?.seen?.xmas_bell||0)>0||tn('xmasBell')>0,
+    letterUnlocked:(save.trophy?.seen?.xmas_letter||0)>0||tn('xmasLetter')>0,
+    setUnlocked:(save.trophy?.seen?.xmas_set||0)>0||countOwnedXmasCards(save.keys)>=XMAS_CARD_COUNT,
+  };
+  window.__xmasState=detail;
+  window.dispatchEvent(new CustomEvent('xmas:state',{detail}));
+}
+window.addEventListener('xmas:query',emitXmasState);
+window.addEventListener('xmas:claim-packs',()=>{
+  const year=new Date().getFullYear();
+  if((save.xmasClaimYear||0)===year){emitXmasState();return;}
+  save.xmasClaimYear=year;
+  save.packs['xmas:1']=(save.packs['xmas:1']||0)+XMAS_PACK_GRANT_COUNT;
+  save.currentPack='xmas:1';
+  if(save.pending&&save.pending.pack!=='xmas:1'){pending=null;save.pending=null;}
+  storeSave();syncCurrentPack();updateDrawRow();counters();sfx('claim');
+  emitXmasState();
+});
+window.addEventListener('xmas:go-open',()=>{
+  if((save.packs['xmas:1']||0)>0){
+    save.currentPack='xmas:1';
+    if(save.pending&&save.pending.pack!=='xmas:1'){pending=null;save.pending=null;}
+    storeSave();syncCurrentPack();updateDrawRow();
+  }
+  if(screen!=='home')prepareNext();
+  else wakePack();
+});
+window.addEventListener('xmas:bell-complete',()=>{
+  if(!save.trophy?.n)return;
+  if(!tn('xmasBell')){
+    save.trophy.n.xmasBell=1;
+    storeSave();checkTrophies(false,'xmas_bell');
+  }
+  emitXmasState();
+});
+emitXmasState();
 document.addEventListener('keydown',event=>{if(event.key==='Tab')document.body.classList.add('kbd');});document.addEventListener('pointerdown',()=>document.body.classList.remove('kbd'));
 
 /* Batch lock is intentionally active only for the chest collection sequence. */

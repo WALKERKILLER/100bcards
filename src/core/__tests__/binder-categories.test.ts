@@ -64,7 +64,7 @@ describe('binder-categories two-level taxonomy', () => {
     };
 
     const keys = [group1, group2, memeAbstract, memeMentor, famousKey, ordinaryKey, hok1, hok2];
-    expect(BINDER_CATEGORIES.map((c) => c.id)).toEqual(['all', 'classic', 'group', 'meme', 'hok']);
+    expect(BINDER_CATEGORIES.filter((c) => !c.hideWhenEmpty).map((c) => c.id)).toEqual(['all', 'classic', 'group', 'meme', 'hok']);
     expect(classifyBinderPrimaryKey(group1, ALL_MEME_IDS)).toBe('group');
     expect(classifyBinderPrimaryKey(memeAbstract, ALL_MEME_IDS)).toBe('meme');
     expect(classifyBinderPrimaryKey(hok1, ALL_MEME_IDS)).toBe('hok');
@@ -76,6 +76,7 @@ describe('binder-categories two-level taxonomy', () => {
       group: 2,
       meme: 2,
       hok: 2,
+      xmas: 0,
     });
 
     // Classic sub-categories

@@ -19,6 +19,34 @@ interface SnowFlake {
   maxLife?: number;
 }
 
+interface XmasEngineState {
+  claimedYear: number;
+  claimedThisYear: boolean;
+  ownedCount: number;
+  totalCount: number;
+  packStock: number;
+  bellUnlocked: boolean;
+  letterUnlocked: boolean;
+  setUnlocked: boolean;
+}
+
+const DEFAULT_XMAS_STATE: XmasEngineState = {
+  claimedYear: 0,
+  claimedThisYear: false,
+  ownedCount: 0,
+  totalCount: 5,
+  packStock: 0,
+  bellUnlocked: false,
+  letterUnlocked: false,
+  setUnlocked: false,
+};
+
+function readInitialXmasState(): XmasEngineState {
+  if (typeof window === 'undefined') return DEFAULT_XMAS_STATE;
+  const cached = (window as unknown as { __xmasState?: Partial<XmasEngineState> }).__xmasState;
+  return cached ? { ...DEFAULT_XMAS_STATE, ...cached } : DEFAULT_XMAS_STATE;
+}
+
 const SNOW_PREF_KEY = '100bcards-xmas-snow';
 
 function readSnowPref(): boolean {
@@ -29,21 +57,19 @@ function readSnowPref(): boolean {
   }
 }
 
-/** Synthesize a delicate celesta / sleigh-bell music-box motif with zero external audio files. */
-function playChristmasChime(): void {
+interface SynthNote {
+  freq: number;
+  t: number;
+  dur: number;
+  gain: number;
+}
+
+function playCelestaNotes(notes: SynthNote[], closeAfterMs: number): void {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
-    // Sparkling festive celesta arpeggio (E5 - G#5/G5 - B5 - C6 - E6)
-    const notes = [
-      { freq: 659.25, t: 0.0, dur: 0.42, gain: 0.085 },
-      { freq: 659.25, t: 0.13, dur: 0.36, gain: 0.075 },
-      { freq: 783.99, t: 0.27, dur: 0.48, gain: 0.09 },
-      { freq: 1046.5, t: 0.42, dur: 0.65, gain: 0.095 },
-      { freq: 1318.51, t: 0.56, dur: 0.85, gain: 0.07 },
-    ];
     for (const n of notes) {
       const osc = ctx.createOscillator();
       const overtone = ctx.createOscillator();
@@ -53,7 +79,7 @@ function playChristmasChime(): void {
       osc.frequency.setValueAtTime(n.freq, now + n.t);
       overtone.frequency.setValueAtTime(n.freq * 2, now + n.t);
       g.gain.setValueAtTime(0.0001, now + n.t);
-      g.gain.exponentialRampToValueAtTime(n.gain, now + n.t + 0.018);
+      g.gain.exponentialRampToValueAtTime(n.gain, now + n.t + 0.016);
       g.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
       const overGain = ctx.createGain();
       overGain.gain.setValueAtTime(0.22, now + n.t);
@@ -68,10 +94,57 @@ function playChristmasChime(): void {
     }
     window.setTimeout(() => {
       void ctx.close().catch(() => {});
-    }, 1700);
+    }, closeAfterMs);
   } catch {
     // Web Audio may be unavailable in restricted headless environments.
   }
+}
+
+/** Synthesize ascending celesta chimes on rings 1-4 and full Jingle Bells on the 5th ring. */
+function playChristmasChime(ringStep: number): void {
+  if (ringStep > 0 && ringStep % 5 === 0) {
+    // Crisp music-box Jingle Bells refrain: E5 E5 E5 | E5 E5 E5 | E5 G5 C5 D5 E5 + warm C6 sparkle
+    const jingle: SynthNote[] = [
+      { freq: 659.25, t: 0.0, dur: 0.19, gain: 0.09 },
+      { freq: 659.25, t: 0.17, dur: 0.19, gain: 0.09 },
+      { freq: 659.25, t: 0.34, dur: 0.36, gain: 0.105 },
+      { freq: 659.25, t: 0.68, dur: 0.19, gain: 0.09 },
+      { freq: 659.25, t: 0.85, dur: 0.19, gain: 0.09 },
+      { freq: 659.25, t: 1.02, dur: 0.36, gain: 0.105 },
+      { freq: 659.25, t: 1.36, dur: 0.2, gain: 0.095 },
+      { freq: 783.99, t: 1.54, dur: 0.2, gain: 0.1 },
+      { freq: 523.25, t: 1.72, dur: 0.25, gain: 0.095 },
+      { freq: 587.33, t: 1.94, dur: 0.18, gain: 0.09 },
+      { freq: 659.25, t: 2.1, dur: 0.72, gain: 0.11 },
+      { freq: 1046.5, t: 2.12, dur: 0.78, gain: 0.06 },
+    ];
+    playCelestaNotes(jingle, 3200);
+    return;
+  }
+
+  // Gentle pitch climb across rings 1 -> 4 to telegraph the hidden melody
+  const semitoneShift = Math.pow(2, ((Math.max(1, ringStep) - 1) % 4) / 12);
+  const notes: SynthNote[] = [
+    { freq: 659.25 * semitoneShift, t: 0.0, dur: 0.36, gain: 0.085 },
+    { freq: 783.99 * semitoneShift, t: 0.12, dur: 0.42, gain: 0.09 },
+    { freq: 1046.5 * semitoneShift, t: 0.25, dur: 0.56, gain: 0.095 },
+    { freq: 1318.51 * semitoneShift, t: 0.39, dur: 0.75, gain: 0.07 },
+  ];
+  playCelestaNotes(notes, 1500);
+}
+
+/** Lush festive harp-and-celesta chord sweep when breaking the crimson wax seal. */
+function playWaxUnsealFanfare(): void {
+  const notes: SynthNote[] = [
+    { freq: 523.25, t: 0.0, dur: 0.48, gain: 0.08 },
+    { freq: 659.25, t: 0.08, dur: 0.52, gain: 0.085 },
+    { freq: 783.99, t: 0.16, dur: 0.58, gain: 0.095 },
+    { freq: 987.77, t: 0.24, dur: 0.64, gain: 0.09 },
+    { freq: 1046.5, t: 0.34, dur: 0.85, gain: 0.105 },
+    { freq: 1318.51, t: 0.44, dur: 0.95, gain: 0.085 },
+    { freq: 1567.98, t: 0.54, dur: 1.05, gain: 0.065 },
+  ];
+  playCelestaNotes(notes, 2000);
 }
 
 function drawCrystal(ctx: CanvasRenderingContext2D, r: number): void {
@@ -157,10 +230,15 @@ export function ChristmasEasterEgg() {
   const [bellRinging, setBellRinging] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [chimeCount, setChimeCount] = useState(0);
+  const [jingleLit, setJingleLit] = useState(false);
+  const [unsealing, setUnsealing] = useState(false);
+  const [xmasState, setXmasState] = useState<XmasEngineState>(readInitialXmasState);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const burstFnRef = useRef<((originX?: number, originY?: number) => void) | null>(null);
+  const burstFnRef = useRef<((originX?: number, originY?: number, count?: number) => void) | null>(null);
   const ringTimerRef = useRef<number>(0);
+  const unsealTimerRef = useRef<number>(0);
+  const chimeCountRef = useRef<number>(0);
 
   const [lang, setLang] = useState(() =>
     typeof document !== 'undefined' ? document.documentElement.lang || 'zh' : 'zh',
@@ -177,6 +255,24 @@ export function ChristmasEasterEgg() {
       window.clearTimeout(t);
     };
   }, []);
+
+  // Subscribe to live Christmas pack & hidden trophy status emitted by the game engine
+  useEffect(() => {
+    if (!theme.active) return;
+    const onState = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<XmasEngineState>>).detail;
+      if (detail) setXmasState((prev) => ({ ...prev, ...detail }));
+    };
+    window.addEventListener('xmas:state', onState);
+    window.dispatchEvent(new Event('xmas:query'));
+    const t = window.setTimeout(() => window.dispatchEvent(new Event('xmas:query')), 180);
+    return () => {
+      window.removeEventListener('xmas:state', onState);
+      window.clearTimeout(t);
+      window.clearTimeout(unsealTimerRef.current);
+      window.clearTimeout(ringTimerRef.current);
+    };
+  }, [theme.active]);
 
   const isEn = lang.toLowerCase().startsWith('en');
   const greeting = useMemo(
@@ -227,24 +323,24 @@ export function ChristmasEasterEgg() {
     );
     const bursts: SnowFlake[] = [];
 
-    burstFnRef.current = (ox = width / 2, oy = Math.min(180, height * 0.24)) => {
-      for (let i = 0; i < 20; i++) {
+    burstFnRef.current = (ox = width / 2, oy = Math.min(180, height * 0.24), count = 20) => {
+      for (let i = 0; i < count; i++) {
         const angle = -Math.PI * 0.9 + Math.random() * Math.PI * 0.8;
-        const speed = 38 + Math.random() * 82;
-        const isStar = i % 3 === 0;
+        const speed = 38 + Math.random() * 88;
+        const isStar = i % 3 === 0 || count > 24;
         bursts.push({
-          x: ox + (Math.random() - 0.5) * 32,
-          y: oy + (Math.random() - 0.5) * 14,
-          r: isStar ? 4.2 + Math.random() * 2.8 : 3.4 + Math.random() * 2.5,
+          x: ox + (Math.random() - 0.5) * 38,
+          y: oy + (Math.random() - 0.5) * 16,
+          r: isStar ? 4.2 + Math.random() * 3.0 : 3.4 + Math.random() * 2.5,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed * 0.55 - 12,
+          vy: Math.sin(angle) * speed * 0.55 - 14,
           rot: Math.random() * Math.PI * 2,
           vrot: (Math.random() - 0.5) * 3.2,
           wobblePhase: Math.random() * Math.PI * 2,
           wobbleSpeed: 2.2,
-          kind: isStar ? 'star' : 'crystal',
-          color: isStar ? '#d9a032' : i % 2 === 0 ? '#6e9ac7' : '#b83737',
-          alpha: 0.88,
+          kind: isStar && i % 2 === 0 ? 'star' : 'crystal',
+          color: isStar && i % 2 === 0 ? '#d9a032' : i % 3 === 1 ? '#6e9ac7' : '#b83737',
+          alpha: 0.9,
           life: 0,
           maxLife: 1.9 + Math.random() * 1.1,
         });
@@ -328,22 +424,47 @@ export function ChristmasEasterEgg() {
   }, [theme.active, snowOn]);
 
   const triggerBellFx = useCallback((originX?: number, originY?: number) => {
-    playChristmasChime();
-    burstFnRef.current?.(originX, originY);
-    setChimeCount((c) => c + 1);
+    const next = chimeCountRef.current + 1;
+    chimeCountRef.current = next;
+    setChimeCount(next);
+    const isJingle = next % 5 === 0;
+    playChristmasChime(next);
+    burstFnRef.current?.(originX, originY, isJingle ? 38 : 20);
     setBellRinging(true);
+    if (isJingle) {
+      setJingleLit(true);
+      window.dispatchEvent(new Event('xmas:bell-complete'));
+    }
     window.clearTimeout(ringTimerRef.current);
-    ringTimerRef.current = window.setTimeout(() => setBellRinging(false), 750);
+    ringTimerRef.current = window.setTimeout(() => setBellRinging(false), isJingle ? 1200 : 750);
   }, []);
 
   const handleOpenPostcard = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       const rect = e.currentTarget.getBoundingClientRect();
+      window.dispatchEvent(new Event('xmas:query'));
       triggerBellFx(rect.left + rect.width / 2, rect.bottom + 8);
       setCardOpen(true);
     },
     [triggerBellFx],
   );
+
+  const handleClaimPacks = useCallback(() => {
+    if (unsealing || xmasState.claimedThisYear) return;
+    setUnsealing(true);
+    playWaxUnsealFanfare();
+    burstFnRef.current?.(window.innerWidth / 2, window.innerHeight * 0.44, 42);
+    window.clearTimeout(unsealTimerRef.current);
+    unsealTimerRef.current = window.setTimeout(() => {
+      window.dispatchEvent(new Event('xmas:claim-packs'));
+      setUnsealing(false);
+    }, 340);
+  }, [unsealing, xmasState.claimedThisYear]);
+
+  const handleGoOpen = useCallback(() => {
+    setCardOpen(false);
+    window.dispatchEvent(new Event('xmas:go-open'));
+  }, []);
 
   const handleToggleSnow = useCallback(() => {
     setSnowOn((prev) => {
@@ -356,6 +477,12 @@ export function ChristmasEasterEgg() {
       return next;
     });
   }, []);
+
+  const unlockedEggs = [
+    xmasState.bellUnlocked ? (isEn ? '🔔 Jingle Bell' : '🔔 圣诞铃声') : null,
+    xmasState.setUnlocked ? (isEn ? '🎄 Winter Guests' : '🎄 冬夜来客') : null,
+    xmasState.letterUnlocked ? (isEn ? '✉️ Snow Letter' : '✉️ 雪夜来信') : null,
+  ].filter(Boolean) as string[];
 
   if (!theme.active) return null;
 
@@ -462,14 +589,14 @@ export function ChristmasEasterEgg() {
         </svg>
       </div>
 
-      {/* Interactive Christmas Stamp & Brass Bell Trigger (docked cleanly at top-left/bottom-aware floating corner pill on Home) */}
+      {/* Interactive Christmas Stamp & Brass Bell Trigger (docked cleanly beside stage) */}
       <button
         type="button"
         id="xmasBellBtn"
-        className={`xmas-bell-trigger${bellRinging ? ' ringing' : ''}`}
+        className={`xmas-bell-trigger${bellRinging ? ' ringing' : ''}${!xmasState.claimedThisYear ? ' has-gift' : ''}`}
         onClick={handleOpenPostcard}
         aria-label={isEn ? 'Open Christmas Archive Postcard' : '打开圣诞限定冬日邮局贺卡'}
-        title={isEn ? 'Christmas Easter Egg · Ring the Bell' : '圣诞彩蛋 · 摇响铃铛打开冬日贺卡'}
+        title={isEn ? 'Christmas Easter Egg · Open Winter Postcard' : '圣诞彩蛋 · 摇响铃铛打开冬日邮局贺卡'}
       >
         <span className="xmas-bell-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
@@ -488,8 +615,9 @@ export function ChristmasEasterEgg() {
         </span>
         <span className="xmas-bell-copy">
           <b>{isEn ? '12.25' : '圣诞限定'}</b>
-          <small>{isEn ? 'Postcard' : '冬日贺卡'}</small>
+          <small>{!xmasState.claimedThisYear ? (isEn ? '5 Free Packs' : '领圣诞邮袋') : isEn ? 'Postcard' : '冬日贺卡'}</small>
         </span>
+        {!xmasState.claimedThisYear && <span className="xmas-bell-dot" aria-hidden="true" />}
       </button>
 
       {/* Vintage Archival Christmas Postcard Dialog */}
@@ -595,14 +723,100 @@ export function ChristmasEasterEgg() {
             </h2>
             <p className="xmas-postcard-body">{greeting.body}</p>
 
+            {/* Crimson Wax-Seal Unsealing Ceremony for 「圣诞夜五人行」 Limited 5-Pack Set */}
+            <div
+              id="xmasSealBox"
+              className={`xmas-seal-box${unsealing ? ' unsealing' : ''}${xmasState.claimedThisYear ? ' unsealed' : ''}`}
+            >
+              {!xmasState.claimedThisYear ? (
+                <>
+                  <div className="xmas-seal-head">
+                    <span className="xmas-seal-tag">{isEn ? '12.25 LIMITED SET' : '圣诞限定 · 5包必齐'}</span>
+                    <strong>{isEn ? 'Christmas Eve Quintet Pouch ×5' : '「圣诞夜五人行」圣诞邮袋 ×5'}</strong>
+                  </div>
+                  <p className="xmas-seal-desc">
+                    {isEn
+                      ? 'Break the crimson wax seal to receive 5 Pine-Velvet Pouches. Guaranteed no duplicates — collect all 5 bespoke pixel cards!'
+                      : '启封冬日邮局火漆，获赠 5 包定制松绿烫金圣诞邮袋，不重复必齐圣尼古拉、鲁道夫等 5 张节日限定卡。'}
+                  </p>
+                  <button
+                    type="button"
+                    id="xmasClaimBtn"
+                    className="xmas-seal-btn"
+                    onClick={handleClaimPacks}
+                    disabled={unsealing}
+                  >
+                    <span className="xmas-seal-medallion" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10" fill="#8f1e22" stroke="#f4d47c" strokeWidth="1.2" />
+                        <path d="M12 5.4 13.6 10.4 18.6 12 13.6 13.6 12 18.6 10.4 13.6 5.4 12 10.4 10.4Z" fill="#ffe9a6" />
+                      </svg>
+                    </span>
+                    <span>
+                      {unsealing
+                        ? isEn
+                          ? 'Breaking Wax Seal...'
+                          : '正在启封火漆...'
+                        : isEn
+                          ? 'Break Wax Seal · Claim 5 Pouches'
+                          : '拆开圣诞火漆封缄 · 领圣诞邮袋 ×5'}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="xmas-seal-head">
+                    <span className="xmas-seal-tag claimed">{isEn ? '✓ UNSEALED' : '✓ 火漆已启封'}</span>
+                    <strong>
+                      {isEn
+                        ? `Christmas Quintet · ${xmasState.ownedCount}/${xmasState.totalCount}`
+                        : `圣诞夜五人行 · 已收录 ${xmasState.ownedCount} / ${xmasState.totalCount}`}
+                    </strong>
+                  </div>
+                  <div className="xmas-set-pips" aria-label={isEn ? 'Christmas set collection progress' : '圣诞限定卡收集进度'}>
+                    {Array.from({ length: xmasState.totalCount }, (_, i) => (
+                      <span key={i} className={`xmas-set-pip${i < xmasState.ownedCount ? ' lit' : ''}`} />
+                    ))}
+                  </div>
+                  {xmasState.packStock > 0 ? (
+                    <button type="button" id="xmasGoOpenBtn" className="xmas-go-open-btn" onClick={handleGoOpen}>
+                      <span>
+                        {isEn
+                          ? `✦ Open Christmas Pouch (×${xmasState.packStock}) ›`
+                          : `✦ 立即去拆圣诞邮袋 (×${xmasState.packStock}) ›`}
+                      </span>
+                    </button>
+                  ) : xmasState.ownedCount >= xmasState.totalCount ? (
+                    <div className="xmas-set-complete">
+                      {isEn ? '✦ All 5 Christmas Eve cards collected!' : '✦ 圣诞夜五人行全员已收录 · 冬夜来客已点亮'}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+
             <div className="xmas-postcard-actions">
               <button
                 type="button"
-                className="xmas-action-primary"
+                id="xmasRingBtn"
+                className={`xmas-action-primary${jingleLit || xmasState.bellUnlocked ? ' jingle-lit' : ''}`}
                 onClick={() => triggerBellFx(window.innerWidth / 2, window.innerHeight * 0.25)}
               >
                 <span>{isEn ? '🔔 Ring Bell & Snow' : '🔔 摇响铃铛 · 撒雪'}</span>
-                {chimeCount > 1 && <i>×{chimeCount}</i>}
+                <span className="xmas-chime-pips" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <i
+                      key={idx}
+                      className={
+                        xmasState.bellUnlocked || chimeCount >= 5
+                          ? 'lit'
+                          : idx < chimeCount % 5
+                            ? 'lit'
+                            : ''
+                      }
+                    />
+                  ))}
+                </span>
               </button>
               <button type="button" className="xmas-action-secondary" onClick={handleToggleSnow}>
                 {snowOn
@@ -614,6 +828,21 @@ export function ChristmasEasterEgg() {
                     : '❄ 飘雪：已暂停'}
               </button>
             </div>
+
+            {unlockedEggs.length > 0 && (
+              <div id="xmasEggStrip" className="xmas-egg-strip">
+                <span className="xmas-egg-label">
+                  {isEn ? `Hidden Eggs (${unlockedEggs.length}/3)` : `已点亮圣诞彩蛋 (${unlockedEggs.length}/3)`}
+                </span>
+                <div className="xmas-egg-chips">
+                  {unlockedEggs.map((egg) => (
+                    <span key={egg} className="xmas-egg-chip">
+                      {egg}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <p className="xmas-postcard-foot">{greeting.footnote}</p>
           </div>

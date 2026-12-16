@@ -243,8 +243,8 @@ body:not([data-screen='home']) .xmas-bell-trigger {
 
 /* Vintage Archival Christmas Postcard Dialog */
 dialog.xmas-postcard-dialog {
-  width: min(calc(100% - 20px), 420px);
-  max-height: min(88vh, 660px);
+  width: min(calc(100% - 20px), 432px);
+  max-height: min(90svh, 760px);
   padding: 0;
   border: 0;
   border-radius: 22px;
@@ -263,7 +263,9 @@ dialog.xmas-postcard-dialog::backdrop {
 
 .xmas-postcard {
   border-radius: 22px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(90svh, 760px);
   border: 1.5px solid #d7be8a;
   background: linear-gradient(180deg, #fffdf8 0%, #f5ecdc 100%);
   box-shadow: inset 0 1px 0 #fff;
@@ -414,15 +416,6 @@ dialog.xmas-postcard-dialog::backdrop {
   transform: translateY(1.5px);
 }
 
-.xmas-action-primary i {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  background: #ffffff26;
-  font-variant-numeric: tabular-nums;
-}
-
 .xmas-action-secondary {
   flex: 0 1 auto;
   min-height: 38px;
@@ -450,10 +443,341 @@ dialog.xmas-postcard-dialog::backdrop {
   letter-spacing: 0.04em;
 }
 
+/* Pulsing unclaimed gift indicator on floating bell trigger */
+.xmas-bell-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e03c3e;
+  border: 1.5px solid #fff3cf;
+  box-shadow: 0 0 0 0 #e03c3e88;
+  animation: xmas-dot-pulse 2.2s ease-out infinite;
+}
+
+@keyframes xmas-dot-pulse {
+  0% {
+    box-shadow: 0 0 0 0 #e03c3eaa;
+  }
+  70% {
+    box-shadow: 0 0 0 7px #e03c3e00;
+  }
+  100% {
+    box-shadow: 0 0 0 0 #e03c3e00;
+  }
+}
+
+/* Crimson Wax-Seal Unsealing Ceremony Box inside Postcard */
+.xmas-seal-box {
+  position: relative;
+  margin: 0 0 13px;
+  padding: 12px 13px 13px;
+  border-radius: 15px;
+  border: 1.2px solid #d3b273;
+  background:
+    radial-gradient(110% 80% at 100% 0%, #fff6dc 0%, transparent 62%),
+    linear-gradient(160deg, #fffaf0 0%, #f2e5cb 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffffdd,
+    0 6px 16px -12px #51251a66;
+  transition: transform 0.24s var(--ease), box-shadow 0.24s var(--ease), border-color 0.24s;
+}
+
+.xmas-seal-box.unsealing {
+  transform: scale(1.018);
+  border-color: #d99b26;
+  box-shadow:
+    0 0 0 4px #f3c85c55,
+    0 12px 26px -10px #9e2a2b88;
+}
+
+.xmas-seal-box.unsealed {
+  border-color: #9bb8a8;
+  background:
+    radial-gradient(110% 80% at 100% 0%, #eef9f3 0%, transparent 60%),
+    linear-gradient(160deg, #fafdf9 0%, #e9f2ec 100%);
+}
+
+.xmas-seal-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 6px;
+}
+
+.xmas-seal-head strong {
+  font-size: 13px;
+  font-weight: 850;
+  color: #1c3a2f;
+  letter-spacing: 0.03em;
+}
+
+.xmas-seal-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  color: #fff5d8;
+  background: linear-gradient(135deg, #a62b2d, #7e1c1f);
+  box-shadow: inset 0 0 0 1px #f3cf7a66;
+}
+
+.xmas-seal-tag.claimed {
+  background: linear-gradient(135deg, #215441, #14362a);
+  color: #e9f9f0;
+  box-shadow: inset 0 0 0 1px #a6dec066;
+}
+
+.xmas-seal-desc {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #5b4d40;
+}
+
+.xmas-seal-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1.2px solid #7c1c1e;
+  background: linear-gradient(180deg, #b83236 0%, #861d21 100%);
+  color: #fff5d6;
+  font-size: 12.5px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow:
+    0 3px 0 #5b1114,
+    0 10px 18px -10px #7a181caa,
+    inset 0 1px 0 #ffffff38;
+  cursor: pointer;
+  transition: transform 0.13s var(--ease), filter 0.16s;
+}
+
+.xmas-seal-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.xmas-seal-btn:active:not(:disabled) {
+  transform: translateY(1.5px);
+}
+
+.xmas-seal-btn:disabled {
+  cursor: default;
+  filter: brightness(1.1);
+}
+
+.xmas-seal-medallion {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: inline-flex;
+  transition: transform 0.3s var(--ease);
+}
+
+.xmas-seal-box.unsealing .xmas-seal-medallion {
+  transform: scale(1.38) rotate(32deg);
+}
+
+.xmas-seal-medallion svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 1px 3px #2e060866);
+}
+
+.xmas-set-pips {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin: 6px 0 10px;
+}
+
+.xmas-set-pip {
+  height: 6px;
+  border-radius: 999px;
+  background: #1f4d3b22;
+  border: 1px solid #1f4d3b28;
+  transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+}
+
+.xmas-set-pip.lit {
+  background: linear-gradient(90deg, #23684c, #d99f2b);
+  border-color: #b88424;
+  box-shadow: 0 0 8px #e2b14466;
+}
+
+.xmas-go-open-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1.2px solid #b57c1c;
+  background: linear-gradient(180deg, #ffe9a3 0%, #e5b248 100%);
+  color: #361d04;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 2.5px 0 #9b6610,
+    inset 0 1px 0 #ffffffa8;
+  cursor: pointer;
+  transition: transform 0.13s var(--ease), filter 0.16s;
+}
+
+.xmas-go-open-btn:hover {
+  filter: brightness(1.05);
+}
+
+.xmas-go-open-btn:active {
+  transform: translateY(1.5px);
+}
+
+.xmas-set-complete {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #204c3b14, #d9a13520);
+  border: 1px dashed #b98a35;
+  color: #1f4b39;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+/* 5-ring Jingle Bells subtle musical pips inside bell button */
+.xmas-chime-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 3px;
+}
+
+.xmas-chime-pips i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffffff3b;
+  transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+.xmas-chime-pips i.lit {
+  background: #ffe899;
+  transform: scale(1.18);
+  box-shadow: 0 0 6px #ffe899cc;
+}
+
+.xmas-action-primary.jingle-lit {
+  border-color: #c88e24;
+  background: linear-gradient(180deg, #275845 0%, #173a2d 100%);
+  box-shadow: 0 2.5px 0 #0e241b, inset 0 1px 0 #ffe8a344;
+}
+
+/* Discovered hidden Christmas trophy strip (only shown once >=1 egg is found) */
+.xmas-egg-strip {
+  margin-top: 11px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #fffdf7;
+  border: 1px solid #e1cfa9;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xmas-egg-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #7b6650;
+}
+
+.xmas-egg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.xmas-egg-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7c1f22;
+  background: linear-gradient(180deg, #fff4e2, #f9dfbf);
+  border: 1px solid #d9a95c;
+}
+
+/* Christmas Special Letter styling inside Gift dialog */
+.gift-letter-card.xmas-letter {
+  border-color: #c99a4d;
+  background:
+    radial-gradient(90% 120% at 100% 0%, #fff6da 0%, transparent 65%),
+    linear-gradient(155deg, #fffdf8 0%, #eef6f1 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 8px 18px -14px #1d453488;
+}
+
+.gift-letter-card.xmas-letter .gift-letter-badge {
+  background: linear-gradient(135deg, #a82c2e, #7d1b1e);
+  color: #fff4d2;
+}
+
+.gift-letter-card.xmas-letter .gift-letter-btn:not(:disabled) {
+  background: linear-gradient(180deg, #245744, #15372a);
+  color: #fff3cf;
+  border-color: #d6ac5999;
+}
+
+/* Hidden Christmas Trophy row & crimson-gold egg badge (persists year-round once unlocked) */
+.t-xmas-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  color: #fff3cf;
+  background: linear-gradient(135deg, #a82c2e 0%, #1d4d3b 100%);
+  box-shadow: inset 0 0 0 1px #f3cf7a70;
+  flex: none;
+}
+
+.trophy-row.xmas-trophy {
+  border-color: #d8b97c;
+  background: linear-gradient(180deg, #fffdf8 0%, #f8f1e3 100%);
+}
+
+/* Christmas limited card serial accent */
+.card.xmas-card .xmas-serial {
+  color: #8f2426;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xmas-bulb-halo,
   .xmas-charm,
-  .xmas-bell-icon svg {
+  .xmas-bell-icon svg,
+  .xmas-bell-dot {
     animation: none;
   }
 }
