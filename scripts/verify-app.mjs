@@ -78,6 +78,8 @@ const engineJs = await readFile(path.join(ROOT, 'src/engine/bootstrap-game.js'),
 check(/group:\{name:'群友限定包'[^}]*shelf:'gold',group:true\}/.test(engineJs), 'group limited pack shares gold shelf pool');
 check(/groupClaimLevel:readGroupClaimLevel\(rm\)/.test(engineJs), 'groupClaimLevel persisted in load()');
 check(/function playGroupSummon\(/.test(engineJs), 'group card gacha summon ceremony present');
+check(/PACK_KINDS\.xmas=\{[^}]*shelf:'event',eventOnly:true,xmas:true\}/.test(engineJs), 'Christmas pouch is marked eventOnly and excluded from rotating market shelves');
+check(/const shelfKinds=shelf=>Object\.keys\(PACK_KINDS\)\.filter\(k=>!PACK_KINDS\[k\]\.eventOnly&&PACK_KINDS\[k\]\.shelf===shelf\);/.test(engineJs), 'shelfKinds excludes eventOnly packs from market and chest pools');
 
 // 3. Ensure questionnaire source does not leak hidden psychometric subtext into visible text
 const qSource = await readFile(path.join(ROOT, 'src/data/group-questions.ts'), 'utf8');

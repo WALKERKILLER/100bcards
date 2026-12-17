@@ -5803,7 +5803,7 @@ PACK_KINDS.modern={name:'现代包',groups:null,weights:BASE_CARD_WEIGHTS,lon:nu
 PACK_KINDS.superRare={name:'超稀有包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 PACK_KINDS.meme={name:'网络迷因包',groups:null,weights:[0,0,100,10,1],lon:null,sky:'rare',shelf:'purple',curated:true,filter:{ids:MEME_IDS}};
 PACK_KINDS.hok={name:'王者卡包',groups:null,weights:HOK_PACK_WEIGHTS,lon:null,sky:'rare',shelf:'purple',hok:true};
-PACK_KINDS.xmas={name:'圣诞邮袋',groups:null,weights:[0,220,260,340,180],lon:null,sky:'rare',shelf:'gold',xmas:true};
+PACK_KINDS.xmas={name:'圣诞邮袋',groups:null,weights:[0,220,260,340,180],lon:null,sky:'rare',shelf:'event',eventOnly:true,xmas:true};
 PACK_KINDS.mega={name:'超大稀有包',groups:null,weights:[0,500,100,10,1],lon:null,sky:'rare',shelf:'purple'};
 // Themed packs: a filter on the person as they are on the card (age, sex, an attribute, a trade).
 {const themed=(key,name,filter)=>{PACK_KINDS[key]={name,groups:null,weights:BASE_CARD_WEIGHTS,lon:null,sky:'base',filter,shelf:'normal'};},attr=i=>p=>p.attributes[i].score>=85;
@@ -9143,7 +9143,7 @@ for(const el of document.querySelectorAll('[data-entry]'))el.innerHTML=ENTRY_ICO
 
 
 /* ---------- market (delegating constants & math to src/core/market-rules.ts) ---------- */
-const shelfKinds=shelf=>Object.keys(PACK_KINDS).filter(k=>PACK_KINDS[k].shelf===shelf);
+const shelfKinds=shelf=>Object.keys(PACK_KINDS).filter(k=>!PACK_KINDS[k].eventOnly&&PACK_KINDS[k].shelf===shelf);
 const shelfOf=key=>packKind(key).shelf??'normal';
 
 function rollShelf(){
@@ -9177,7 +9177,7 @@ function marketState(now=Date.now()){
   if(!Number.isSafeInteger(m.groupClaimLevel)||m.groupClaimLevel<0)m.groupClaimLevel=0;
   if(!Number.isSafeInteger(m.memeClaimLevel)||m.memeClaimLevel<0)m.memeClaimLevel=0;
   if(!Number.isSafeInteger(m.hokClaimLevel)||m.hokClaimLevel<0)m.hokClaimLevel=0;
-  if(m.slot!==slot||m.offers.length!==6){m.slot=slot;restock(m);storeSave();}
+  if(m.slot!==slot||m.offers.length!==6||m.offers.some(k=>packKind(k).eventOnly)){m.slot=slot;restock(m);storeSave();}
   return m;
 }
 
